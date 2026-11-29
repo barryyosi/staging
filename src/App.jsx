@@ -8,7 +8,8 @@ import {
   Suspense,
 } from 'react';
 import { MinusCircle } from 'lucide-react';
-import { useTheme } from './hooks/useTheme';
+import { useAppearance } from './hooks/useAppearance';
+import { originFromEvent } from './utils/appearance';
 import { useDiffLayout } from './hooks/useDiffLayout';
 import { useComments } from './hooks/useComments';
 import { useProjectStore } from './hooks/useProjectStore';
@@ -34,6 +35,7 @@ import {
 const CommitModal = lazy(() => import('./components/CommitModal'));
 const ShortcutsModal = lazy(() => import('./components/ShortcutsModal'));
 const WhatsNewModal = lazy(() => import('./components/WhatsNewModal'));
+const AppearancePanel = lazy(() => import('./components/AppearancePanel'));
 
 const SIDEBAR_MIN_WIDTH = 180;
 const SIDEBAR_MAX_WIDTH = 420;
@@ -149,7 +151,9 @@ function filterCommentsByFile(commentsByFile, keep) {
 }
 
 export default function App() {
-  const { theme, toggleTheme } = useTheme();
+  const appearance = useAppearance();
+  const { toggleScheme } = appearance;
+  const [appearanceOpen, setAppearanceOpen] = useState(false);
   const { diffLayout, toggleDiffLayout } = useDiffLayout();
   const [gitRoot, setGitRoot] = useState('');
   const [fileSummaries, setFileSummaries] = useState(null);
@@ -644,6 +648,29 @@ export default function App() {
         return;
       }
 
+      // t - Flip between the light and dark theme (reveal from the toggle)
+      if (e.key === 't' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        const toggle = document.querySelector('[data-appearance-toggle]');
+        toggleScheme(
+          toggle ? originFromEvent({ currentTarget: toggle }) : null,
+        );
+        return;
+      }
+
+      // T (shift+t) - Appearance panel
+      if (
+        e.key === 'T' &&
+        e.shiftKey &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey
+      ) {
+        e.preventDefault();
+        setAppearanceOpen((open) => !open);
+        return;
+      }
+
       // Cmd/Ctrl+Enter - Open commit modal
       if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
         e.preventDefault();
@@ -802,7 +829,13 @@ export default function App() {
       document.removeEventListener('keydown', handleKeyDown);
       if (ggTimer) clearTimeout(ggTimer);
     };
-  }, [showCommitModal, showShortcutsModal, activeForm, editingComment]);
+  }, [
+    showCommitModal,
+    showShortcutsModal,
+    activeForm,
+    editingComment,
+    toggleScheme,
+  ]);
 
   // `range` is { startLine, startLineType } for a comment dragged over several
   // lines; `line`/`lineType` is always the last line
@@ -1898,11 +1931,19 @@ export default function App() {
     setIsEditingGeneralNote(false);
   }, [clearGeneralNote]);
 
+  const handleToggleAppearance = useCallback(
+    () => setAppearanceOpen((open) => !open),
+    [],
+  );
+  const handleCloseAppearance = useCallback(() => setAppearanceOpen(false), []);
+
   return (
     <>
       <Header
-        theme={theme}
-        onToggleTheme={toggleTheme}
+        scheme={appearance.scheme}
+        onToggleScheme={appearance.toggleScheme}
+        onOpenAppearance={handleToggleAppearance}
+        appearanceOpen={appearanceOpen}
         diffLayout={diffLayout}
         onToggleDiffLayout={toggleDiffLayout}
         files={fileSummaries}
@@ -2107,6 +2148,14 @@ export default function App() {
       {showShortcutsModal && (
         <Suspense fallback={null}>
           <ShortcutsModal onClose={handleCloseShortcuts} />
+        </Suspense>
+      )}
+      {appearanceOpen && (
+        <Suspense fallback={null}>
+          <AppearancePanel
+            appearance={appearance}
+            onClose={handleCloseAppearance}
+          />
         </Suspense>
       )}
     </>

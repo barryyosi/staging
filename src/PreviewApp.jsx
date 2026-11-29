@@ -1,7 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import {
-  Moon,
-  Sun,
   ChevronUp,
   ChevronDown,
   FileText,
@@ -10,7 +8,9 @@ import {
   Copy,
   Pencil,
 } from 'lucide-react';
-import { useTheme } from './hooks/useTheme';
+import { useAppearance } from './hooks/useAppearance';
+import AppearanceButtons from './components/AppearanceButtons';
+import AppearancePanel from './components/AppearancePanel';
 import { useComments } from './hooks/useComments';
 import { useDismissablePopover } from './hooks/useDismissablePopover';
 import PreviewBody from './components/PreviewBody';
@@ -30,7 +30,8 @@ const COMMENTS_PANEL_ID = 'comments-dropdown-panel';
 const POLL_INTERVAL_MS = 1000;
 
 export default function PreviewApp({ preview, config }) {
-  const { theme, toggleTheme } = useTheme();
+  const appearance = useAppearance();
+  const [appearanceOpen, setAppearanceOpen] = useState(false);
   const filePath = preview.file;
   const documentPath = `${preview.root}/${preview.file}`;
   const {
@@ -485,19 +486,12 @@ export default function PreviewApp({ preview, config }) {
               </span>
             )}
           </button>
-          <button
-            className="theme-toggle"
-            onClick={toggleTheme}
-            aria-label="Toggle theme"
-            title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
-            type="button"
-          >
-            {theme === 'dark' ? (
-              <Moon size={20} strokeWidth={1.5} className="theme-toggle-icon" />
-            ) : (
-              <Sun size={20} strokeWidth={1.5} className="theme-toggle-icon" />
-            )}
-          </button>
+          <AppearanceButtons
+            scheme={appearance.scheme}
+            onToggleScheme={appearance.toggleScheme}
+            onOpenAppearance={() => setAppearanceOpen((open) => !open)}
+            appearanceOpen={appearanceOpen}
+          />
           <div className="comments-dropdown-wrap" ref={commentsWrapRef}>
             <button
               ref={commentsButtonRef}
@@ -661,6 +655,12 @@ export default function PreviewApp({ preview, config }) {
       </main>
 
       <Toast toast={toast} />
+      {appearanceOpen && (
+        <AppearancePanel
+          appearance={appearance}
+          onClose={() => setAppearanceOpen(false)}
+        />
+      )}
     </div>
   );
 }

@@ -1,0 +1,300 @@
+import { memo, useEffect, useId, useMemo, useRef, useState } from 'react';
+import {
+  ArrowLeft,
+  Check,
+  ChevronRight,
+  Trash2,
+  TriangleAlert,
+} from 'lucide-react';
+import {
+  SEED_FIELDS,
+  SYNTAX_FIELDS,
+  THEMES,
+  auditSeeds,
+  completeSeeds,
+  readThemeSeeds,
+} from '../utils/appearance';
+import { normalizeHex } from '../utils/color';
+
+function ColorField({ field, value, onChange }) {
+  const id = useId();
+  const [text, setText] = useState(value);
+  const [shown, setShown] = useState(value);
+
+  // Keep the text box in step with the swatch and with a "start from" reset
+  if (shown !== value) {
+    setShown(value);
+    setText(value);
+  }
+
+  const commitText = () => {
+    const next = normalizeHex(text);
+    if (next) onChange(field.key, next);
+    else setText(value);
+  };
+
+  return (
+    <div className="color-field">
+      <label className="color-field-swatch" style={{ '--swatch': value }}>
+        <input
+          type="color"
+          value={value}
+          onChange={(e) => onChange(field.key, e.target.value)}
+          aria-label={`${field.label} color`}
+        />
+      </label>
+      <label className="color-field-label" htmlFor={id}>
+        {field.label}
+      </label>
+      <input
+        id={id}
+        className="color-field-hex"
+        value={text}
+        spellCheck={false}
+        maxLength={7}
+        onChange={(e) => setText(e.target.value)}
+        onBlur={commitText}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            commitText();
+          }
+        }}
+      />
+    </div>
+  );
+}
+
+// Builds or edits a custom theme. The whole app is the preview: every change
+// is painted live (through `onPreview`), and leaving without saving puts the
+// committed appearance back.
+function ThemeEditor({
+  theme,
+  isNew,
+  onPreview,
+  onRestore,
+  onSave,
+  onDelete,
+  onBack,
+}) {
+  const [draft, setDraft] = useState(theme);
+  const [baseId, setBaseId] = useState('');
+  const [syntaxOpen, setSyntaxOpen] = useState(false);
+  const nameId = useId();
+  const baseSelectId = useId();
+  const nameRef = useRef(null);
+  const savedRef = useRef(false);
+
+  useEffect(() => {
+    nameRef.current?.focus();
+    nameRef.current?.select();
+  }, []);
+
+  useEffect(() => {
+    onPreview(draft);
+  }, [draft, onPreview]);
+
+  // Leaving by any route but Save restores what was there before
+  useEffect(
+    () => () => {
+      if (!savedRef.current) onRestore();
+    },
+    [onRestore],
+  );
+
+  const checks = useMemo(
+    () => auditSeeds(draft.seeds, draft.scheme),
+    [draft.seeds, draft.scheme],
+  );
+  const failing = checks.filter((c) => !c.pass).length;
+
+  const setSeed = (key, value) =>
+    setDraft((prev) => ({
+      ...prev,
+      seeds: completeSeeds({ ...prev.seeds, [key]: value }),
+    }));
+
+  const startFrom = (id) => {
+    setBaseId(id);
+    const base = THEMES.find((t) => t.id === id);
+    if (!base) return;
+    setDraft((prev) => ({
+      ...prev,
+      scheme: base.scheme,
+      seeds: completeSeeds(readThemeSeeds(id)),
+    }));
+  };
+
+  const save = () => {
+    savedRef.current = true;
+    onSave({ ...draft, name: draft.name.trim() || 'Untitled' });
+  };
+
+  return (
+    <div className="theme-editor">
+      <div className="appearance-subhead">
+        <button
+          type="button"
+          className="appearance-icon-btn"
+          onClick={onBack}
+          aria-label="Back to themes without saving"
+          title="Back without saving"
+        >
+          <ArrowLeft size={16} strokeWidth={1.75} />
+        </button>
+        <h3>{isNew ? 'New theme' : 'Edit theme'}</h3>
+        <span className="appearance-scheme-tag">
+          {draft.scheme === 'dark' ? 'Dark' : 'Light'}
+        </span>
+      </div>
+
+      <div className="theme-editor-body">
+        <div className="field-row">
+          <label className="field-label" htmlFor={nameId}>
+            Name
+          </label>
+          <input
+            id={nameId}
+            ref={nameRef}
+            className="field-input"
+            value={draft.name}
+            maxLength={40}
+            onChange={(e) =>
+              setDraft((prev) => ({ ...prev, name: e.target.value }))
+            }
+          />
+        </div>
+
+        <div className="field-row">
+          <label className="field-label" htmlFor={baseSelectId}>
+            Start from
+          </label>
+          <select
+            id={baseSelectId}
+            className="field-input"
+            value={baseId}
+            onChange={(e) => startFrom(e.target.value)}
+          >
+            <option value="" disabled>
+              Pick a theme to copy…
+            </option>
+            <optgroup label="Light">
+              {THEMES.filter((t) => t.scheme === 'light').map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name}
+                </option>
+              ))}
+            </optgroup>
+            <optgroup label="Dark">
+              {THEMES.filter((t) => t.scheme === 'dark').map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name}
+                </option>
+              ))}
+            </optgroup>
+          </select>
+        </div>
+
+        <fieldset className="color-fields">
+          <legend className="appearance-label">Colors</legend>
+          {SEED_FIELDS.map((field) => (
+            <ColorField
+              key={field.key}
+              field={field}
+              value={draft.seeds[field.key]}
+              onChange={setSeed}
+            />
+          ))}
+        </fieldset>
+
+        <div className="syntax-disclosure">
+          <button
+            type="button"
+            className="syntax-disclosure-toggle"
+            aria-expanded={syntaxOpen}
+            onClick={() => setSyntaxOpen((open) => !open)}
+          >
+            <ChevronRight size={14} strokeWidth={2} />
+            Syntax colors
+          </button>
+          {syntaxOpen && (
+            <fieldset className="color-fields">
+              <legend className="visually-hidden">Syntax colors</legend>
+              {SYNTAX_FIELDS.map((field) => (
+                <ColorField
+                  key={field.key}
+                  field={field}
+                  value={draft.seeds[field.key]}
+                  onChange={setSeed}
+                />
+              ))}
+            </fieldset>
+          )}
+        </div>
+
+        <section
+          className="contrast-checks"
+          aria-labelledby={`${nameId}-checks`}
+        >
+          <h4 id={`${nameId}-checks`} className="appearance-label">
+            Readability
+            <span className={`contrast-summary${failing ? ' is-low' : ''}`}>
+              {failing ? `${failing} below target` : 'All readable'}
+            </span>
+          </h4>
+          <ul>
+            {checks.map((check) => (
+              <li
+                key={check.label}
+                className={check.pass ? 'is-pass' : 'is-low'}
+              >
+                <span
+                  className="contrast-sample"
+                  style={{ color: check.fg, background: check.bg }}
+                  aria-hidden="true"
+                >
+                  Aa
+                </span>
+                <span className="contrast-name">{check.label}</span>
+                <span className="contrast-ratio">
+                  {check.ratio.toFixed(1)}:1
+                </span>
+                {check.pass ? (
+                  <Check size={14} strokeWidth={2.25} aria-label="Readable" />
+                ) : (
+                  <TriangleAlert
+                    size={14}
+                    strokeWidth={2}
+                    aria-label={`Below ${check.min}:1`}
+                  />
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      </div>
+
+      <div className="theme-editor-actions">
+        {!isNew && (
+          <button
+            type="button"
+            className="btn btn-ghost btn-danger-text"
+            onClick={() => onDelete(draft.id)}
+          >
+            <Trash2 size={14} strokeWidth={1.75} />
+            Delete
+          </button>
+        )}
+        <span className="theme-editor-actions-spacer" />
+        <button type="button" className="btn btn-secondary" onClick={onBack}>
+          Cancel
+        </button>
+        <button type="button" className="btn btn-primary" onClick={save}>
+          {isNew ? 'Save theme' : 'Save changes'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+export default memo(ThemeEditor);

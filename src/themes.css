@@ -1,0 +1,559 @@
+/*
+ * === THEMES ===
+ *
+ * Every theme is a short list of seed colors (--c-*). Everything the app
+ * paints with (--bg-*, --text-*, --add-bg, --hljs-*, ...) is derived from
+ * those seeds below, so a theme cannot forget a token and a custom theme is
+ * just another set of seeds applied inline on <html>.
+ *
+ * Derived tokens are declared on `:root` and on `.theme-scope`, so any
+ * element carrying `class="theme-scope" data-theme data-scheme` (the
+ * appearance panel's preview cards) paints with its own theme in place.
+ *
+ * The ids here must match THEMES in src/utils/appearance.js; contrast for
+ * every built-in palette is checked by tests/theme-contrast-verify.js.
+ */
+
+/* --- Scheme parameters: how strongly tints and shadows read --- */
+:root[data-scheme='light'],
+.theme-scope[data-scheme='light'] {
+  color-scheme: light;
+  --tint-diff: 12%;
+  --tint-diff-strong: 24%;
+  --tint-gutter: 17%;
+  --c-shadow: #0f141e;
+  --scrim-strength: 28%;
+
+  --shadow-sm:
+    0 1px 2px color-mix(in srgb, var(--c-shadow) 7%, transparent),
+    0 1px 1px color-mix(in srgb, var(--c-shadow) 4%, transparent);
+  --shadow-md:
+    0 6px 16px -4px color-mix(in srgb, var(--c-shadow) 12%, transparent),
+    0 2px 4px -1px color-mix(in srgb, var(--c-shadow) 6%, transparent);
+  --shadow-lg:
+    0 16px 32px -8px color-mix(in srgb, var(--c-shadow) 16%, transparent),
+    0 4px 8px -2px color-mix(in srgb, var(--c-shadow) 6%, transparent);
+  --shadow-overlay:
+    0 28px 56px -12px color-mix(in srgb, var(--c-shadow) 24%, transparent),
+    0 8px 16px -4px color-mix(in srgb, var(--c-shadow) 8%, transparent);
+  --toggle-thumb-shadow: 0 1px 3px
+    color-mix(in srgb, var(--c-shadow) 22%, transparent);
+}
+
+:root[data-scheme='dark'],
+.theme-scope[data-scheme='dark'] {
+  color-scheme: dark;
+  --tint-diff: 17%;
+  --tint-diff-strong: 32%;
+  --tint-gutter: 24%;
+  --c-shadow: #000000;
+  --scrim-strength: 55%;
+
+  --shadow-sm:
+    0 1px 2px color-mix(in srgb, var(--c-shadow) 40%, transparent),
+    0 1px 1px color-mix(in srgb, var(--c-shadow) 24%, transparent);
+  --shadow-md:
+    0 6px 16px -4px color-mix(in srgb, var(--c-shadow) 50%, transparent),
+    0 2px 4px -1px color-mix(in srgb, var(--c-shadow) 30%, transparent);
+  --shadow-lg:
+    0 16px 32px -8px color-mix(in srgb, var(--c-shadow) 60%, transparent),
+    0 4px 8px -2px color-mix(in srgb, var(--c-shadow) 30%, transparent);
+  --shadow-overlay:
+    0 28px 56px -12px color-mix(in srgb, var(--c-shadow) 70%, transparent),
+    0 8px 16px -4px color-mix(in srgb, var(--c-shadow) 36%, transparent);
+  --toggle-thumb-shadow: 0 1px 3px
+    color-mix(in srgb, var(--c-shadow) 45%, transparent);
+}
+
+/* --- Derived tokens: the only colors components should reach for --- */
+:root,
+.theme-scope {
+  /* Surfaces */
+  --bg-body: var(--c-bg);
+  --bg-surface: var(--c-surface);
+  --bg-surface-2: color-mix(in oklab, var(--c-text) 3%, var(--c-surface));
+  --bg-hover: color-mix(in oklab, var(--c-text) 6%, var(--c-surface));
+  --bg-selected: color-mix(in oklab, var(--c-accent) 14%, var(--c-surface));
+  --bg-dropdown: color-mix(in oklab, var(--c-surface) 94%, transparent);
+  --bg-comment-bubble: color-mix(in oklab, var(--c-surface) 82%, transparent);
+  --header-bg: color-mix(in oklab, var(--c-bg) 82%, transparent);
+  --header-border: color-mix(in oklab, var(--c-text) 9%, transparent);
+  --overlay-scrim: color-mix(
+    in srgb,
+    var(--c-shadow) var(--scrim-strength),
+    transparent
+  );
+
+  /* Text */
+  --text-1: var(--c-text);
+  --text-2: var(--c-muted);
+  --text-3: var(--c-subtle);
+  --text-code: var(--c-text);
+
+  /* Lines */
+  --border-1: var(--c-border);
+  --border-2: color-mix(in oklab, var(--c-border) 55%, var(--c-surface));
+  --surface-outline-subtle: color-mix(in oklab, var(--c-text) 10%, transparent);
+  --surface-outline-strong: color-mix(in oklab, var(--c-text) 28%, transparent);
+
+  /* Accent: actions, selection, focus */
+  --accent: var(--c-accent);
+  --accent-hover: color-mix(in oklab, var(--c-accent) 85%, var(--c-text));
+  --accent-soft: color-mix(in oklab, var(--c-accent) 18%, transparent);
+  --accent-text: var(--c-accent-text);
+  --on-accent: var(--c-on-accent);
+  --focus-ring: var(--c-accent);
+  --focus-ring-outer: color-mix(in oklab, var(--c-accent) 34%, transparent);
+  --selection: color-mix(in oklab, var(--c-accent) 28%, transparent);
+
+  /* Diff */
+  --add-bg: color-mix(
+    in oklab,
+    var(--c-add) var(--tint-diff),
+    var(--c-surface)
+  );
+  --add-bg-strong: color-mix(
+    in oklab,
+    var(--c-add) var(--tint-diff-strong),
+    var(--c-surface)
+  );
+  --add-num: color-mix(
+    in oklab,
+    var(--c-add) var(--tint-gutter),
+    var(--c-surface)
+  );
+  --add-text: var(--c-add);
+  --del-bg: color-mix(
+    in oklab,
+    var(--c-del) var(--tint-diff),
+    var(--c-surface)
+  );
+  --del-bg-strong: color-mix(
+    in oklab,
+    var(--c-del) var(--tint-diff-strong),
+    var(--c-surface)
+  );
+  --del-num: color-mix(
+    in oklab,
+    var(--c-del) var(--tint-gutter),
+    var(--c-surface)
+  );
+  --del-text: var(--c-del);
+  --hunk-bg: color-mix(in oklab, var(--c-info) 7%, var(--c-surface));
+  --hunk-text: var(--c-subtle);
+
+  /* Status */
+  --status-modified-bg: color-mix(
+    in oklab,
+    var(--c-warn) 16%,
+    var(--c-surface)
+  );
+  --status-modified-text: var(--c-warn);
+  --status-modified-dot: var(--c-warn);
+  --status-renamed-dot: var(--c-info);
+  --comment-bg: color-mix(in oklab, var(--c-warn) 8%, var(--c-surface));
+  --comment-border: color-mix(in oklab, var(--c-warn) 38%, var(--c-surface));
+
+  /* Buttons */
+  --primary-bg: var(--c-accent);
+  --primary-text: var(--c-on-accent);
+  --commit-bg: var(--c-text);
+  --commit-bg-hover: color-mix(in oklab, var(--c-text) 84%, var(--c-surface));
+  --commit-text: var(--c-surface);
+
+  /* Feedback */
+  --toast-success-bg: color-mix(in oklab, var(--c-add) 12%, var(--c-surface));
+  --toast-success-text: var(--c-add);
+  --toast-success-border: color-mix(
+    in oklab,
+    var(--c-add) 35%,
+    var(--c-surface)
+  );
+  --toast-error-bg: color-mix(in oklab, var(--c-del) 12%, var(--c-surface));
+  --toast-error-text: var(--c-del);
+  --toast-error-border: color-mix(in oklab, var(--c-del) 35%, var(--c-surface));
+  --toast-info-bg: color-mix(in oklab, var(--c-info) 12%, var(--c-surface));
+  --toast-info-text: var(--c-info);
+  --toast-info-border: color-mix(in oklab, var(--c-info) 35%, var(--c-surface));
+  --danger-hover-bg: color-mix(in oklab, var(--c-del) 14%, transparent);
+  --danger-soft-text: var(--c-del);
+  --danger-soft-border: color-mix(in oklab, var(--c-del) 40%, transparent);
+  --danger-soft-bg: color-mix(in oklab, var(--c-del) 10%, transparent);
+
+  /* Floating pills and popovers */
+  --pill-bg-1: color-mix(in oklab, var(--c-surface) 88%, transparent);
+  --pill-bg-2: color-mix(in oklab, var(--bg-surface-2) 88%, transparent);
+  --pill-border: color-mix(in oklab, var(--c-text) 12%, transparent);
+  --pill-shadow: var(--shadow-md);
+  --pill-btn-bg: transparent;
+  --pill-btn-bg-hover: color-mix(in oklab, var(--c-text) 8%, transparent);
+  --pill-btn-color: var(--c-muted);
+  --pill-btn-color-hover: var(--c-text);
+  --pill-btn-revert-bg: var(--danger-soft-bg);
+  --pill-btn-revert-color: var(--c-del);
+  --dropdown-shadow: var(--shadow-lg);
+  --panel-shadow: var(--shadow-overlay);
+
+  /* Syntax */
+  --hljs-keyword: var(--c-syn-keyword);
+  --hljs-string: var(--c-syn-string);
+  --hljs-number: var(--c-syn-number);
+  --hljs-comment: var(--c-syn-comment);
+  --hljs-variable: var(--c-syn-variable);
+  --hljs-tag: var(--c-syn-tag);
+  --hljs-attr: var(--c-syn-attr);
+  --hljs-built-in: var(--c-syn-builtin);
+  --hljs-title: var(--c-syn-title);
+  --hljs-type: var(--c-syn-type);
+  --hljs-meta: var(--c-syn-meta);
+  --hljs-punctuation: var(--c-syn-punct);
+}
+
+/* --- Built-in themes: seeds only --- */
+/* Daylight (light) */
+[data-theme='daylight'] {
+  --c-bg: #f4f5f7;
+  --c-surface: #ffffff;
+  --c-text: #14161b;
+  --c-muted: #4d5361;
+  --c-subtle: #636977;
+  --c-border: #dcdfe5;
+  --c-accent: #2153e6;
+  --c-accent-text: #1d4bd1;
+  --c-on-accent: #ffffff;
+  --c-add: #0a7139;
+  --c-del: #b8242a;
+  --c-warn: #8f5200;
+  --c-info: #2a62c9;
+  --c-syn-keyword: #b0206f;
+  --c-syn-string: #0b6b57;
+  --c-syn-number: #9c4600;
+  --c-syn-comment: #636977;
+  --c-syn-variable: #7a3fc0;
+  --c-syn-tag: #1a7232;
+  --c-syn-attr: #2153e6;
+  --c-syn-builtin: #7a3fc0;
+  --c-syn-title: #6b36c9;
+  --c-syn-type: #9c4600;
+  --c-syn-meta: #636977;
+  --c-syn-punct: #3a3f4b;
+}
+
+/* Riso (light) */
+[data-theme='riso'] {
+  --c-bg: #f2eee5;
+  --c-surface: #fbf8f2;
+  --c-text: #1d1b18;
+  --c-muted: #524c45;
+  --c-subtle: #69625a;
+  --c-border: #ddd5c6;
+  --c-accent: #d23a1e;
+  --c-accent-text: #bf3218;
+  --c-on-accent: #ffffff;
+  --c-add: #0e6643;
+  --c-del: #b02238;
+  --c-warn: #865300;
+  --c-info: #2650c2;
+  --c-syn-keyword: #b81d59;
+  --c-syn-string: #2554c7;
+  --c-syn-number: #a8420c;
+  --c-syn-comment: #655e55;
+  --c-syn-variable: #7f37b0;
+  --c-syn-tag: #08705f;
+  --c-syn-attr: #2554c7;
+  --c-syn-builtin: #08705f;
+  --c-syn-title: #b81d59;
+  --c-syn-type: #a8420c;
+  --c-syn-meta: #655e55;
+  --c-syn-punct: #3c3833;
+}
+
+/* Orchard (light) */
+[data-theme='orchard'] {
+  --c-bg: #edf0e8;
+  --c-surface: #fbfcf8;
+  --c-text: #161c14;
+  --c-muted: #475142;
+  --c-subtle: #5d6957;
+  --c-border: #d5dccd;
+  --c-accent: #7438b0;
+  --c-accent-text: #6c33a6;
+  --c-on-accent: #ffffff;
+  --c-add: #2a6f1b;
+  --c-del: #b22e2a;
+  --c-warn: #835300;
+  --c-info: #2b62a0;
+  --c-syn-keyword: #7438b0;
+  --c-syn-string: #93480f;
+  --c-syn-number: #a72c63;
+  --c-syn-comment: #5d6957;
+  --c-syn-variable: #2b62a0;
+  --c-syn-tag: #2a6f1b;
+  --c-syn-attr: #93480f;
+  --c-syn-builtin: #2b62a0;
+  --c-syn-title: #7438b0;
+  --c-syn-type: #a72c63;
+  --c-syn-meta: #5d6957;
+  --c-syn-punct: #30372d;
+}
+
+/* Fjord (light) */
+[data-theme='fjord'] {
+  --c-bg: #ebf0f5;
+  --c-surface: #f9fbfd;
+  --c-text: #0e1923;
+  --c-muted: #435366;
+  --c-subtle: #56677b;
+  --c-border: #d0dae4;
+  --c-accent: #0a5fc4;
+  --c-accent-text: #0a58b6;
+  --c-on-accent: #ffffff;
+  --c-add: #0a664c;
+  --c-del: #b2263f;
+  --c-warn: #875800;
+  --c-info: #0a5fc4;
+  --c-syn-keyword: #5638bf;
+  --c-syn-string: #0b6e52;
+  --c-syn-number: #a8450f;
+  --c-syn-comment: #56677b;
+  --c-syn-variable: #933567;
+  --c-syn-tag: #0a5fc4;
+  --c-syn-attr: #845000;
+  --c-syn-builtin: #0a5fc4;
+  --c-syn-title: #5638bf;
+  --c-syn-type: #a8450f;
+  --c-syn-meta: #56677b;
+  --c-syn-punct: #2a3846;
+}
+
+/* Ink (light) */
+[data-theme='ink'] {
+  --c-bg: #ffffff;
+  --c-surface: #ffffff;
+  --c-text: #000000;
+  --c-muted: #1f1f1f;
+  --c-subtle: #3a3a3a;
+  --c-border: #767676;
+  --c-accent: #0036c2;
+  --c-accent-text: #0036c2;
+  --c-on-accent: #ffffff;
+  --c-add: #00561f;
+  --c-del: #9b000e;
+  --c-warn: #673d00;
+  --c-info: #0036c2;
+  --c-syn-keyword: #850054;
+  --c-syn-string: #00487a;
+  --c-syn-number: #733000;
+  --c-syn-comment: #3a3a3a;
+  --c-syn-variable: #55278a;
+  --c-syn-tag: #00561f;
+  --c-syn-attr: #003f94;
+  --c-syn-builtin: #003f94;
+  --c-syn-title: #55278a;
+  --c-syn-type: #733000;
+  --c-syn-meta: #3a3a3a;
+  --c-syn-punct: #000000;
+}
+
+/* Classic Light (light) */
+[data-theme='classic-light'] {
+  --c-bg: #f8f9fa;
+  --c-surface: #ffffff;
+  --c-text: #1a1a1a;
+  --c-muted: #5a6470;
+  --c-subtle: #636d77;
+  --c-border: #d0d7de;
+  --c-accent: #111111;
+  --c-accent-text: #111111;
+  --c-on-accent: #ffffff;
+  --c-add: #065f46;
+  --c-del: #991b1b;
+  --c-warn: #92400e;
+  --c-info: #0c4a6e;
+  --c-syn-keyword: #7340d0;
+  --c-syn-string: #0a3069;
+  --c-syn-number: #0550ae;
+  --c-syn-comment: #59626c;
+  --c-syn-variable: #953800;
+  --c-syn-tag: #116329;
+  --c-syn-attr: #0550ae;
+  --c-syn-builtin: #0550ae;
+  --c-syn-title: #7340d0;
+  --c-syn-type: #953800;
+  --c-syn-meta: #59626c;
+  --c-syn-punct: #24292f;
+}
+
+/* Graphite (dark) */
+[data-theme='graphite'] {
+  --c-bg: #0b0c0f;
+  --c-surface: #131418;
+  --c-text: #ecedf1;
+  --c-muted: #a6abb5;
+  --c-subtle: #8d929d;
+  --c-border: #2a2c33;
+  --c-accent: #8f86ff;
+  --c-accent-text: #a39cff;
+  --c-on-accent: #0d0b20;
+  --c-add: #3fd18a;
+  --c-del: #ff6b7a;
+  --c-warn: #f2b441;
+  --c-info: #6ab0ff;
+  --c-syn-keyword: #ff7ab8;
+  --c-syn-string: #a5e88f;
+  --c-syn-number: #ffb86b;
+  --c-syn-comment: #8d929d;
+  --c-syn-variable: #7fd4ff;
+  --c-syn-tag: #6ee7b7;
+  --c-syn-attr: #ffd27a;
+  --c-syn-builtin: #7fd4ff;
+  --c-syn-title: #b9a7ff;
+  --c-syn-type: #ffb86b;
+  --c-syn-meta: #8d929d;
+  --c-syn-punct: #c9ccd4;
+}
+
+/* Ember (dark) */
+[data-theme='ember'] {
+  --c-bg: #120d0b;
+  --c-surface: #1b1411;
+  --c-text: #f6ebe3;
+  --c-muted: #c8b6a8;
+  --c-subtle: #a8968a;
+  --c-border: #3a2d27;
+  --c-accent: #ff8f3f;
+  --c-accent-text: #ff9d57;
+  --c-on-accent: #1d0d03;
+  --c-add: #9bd672;
+  --c-del: #ff7070;
+  --c-warn: #f2d062;
+  --c-info: #7fbcff;
+  --c-syn-keyword: #ff7a59;
+  --c-syn-string: #e6c27f;
+  --c-syn-number: #f4a764;
+  --c-syn-comment: #a8968a;
+  --c-syn-variable: #ffb894;
+  --c-syn-tag: #b8d870;
+  --c-syn-attr: #e6c27f;
+  --c-syn-builtin: #ffa384;
+  --c-syn-title: #ffd08f;
+  --c-syn-type: #f4a764;
+  --c-syn-meta: #a8968a;
+  --c-syn-punct: #dccfc4;
+}
+
+/* Tidepool (dark) */
+[data-theme='tidepool'] {
+  --c-bg: #061316;
+  --c-surface: #0b1c20;
+  --c-text: #e3f4f2;
+  --c-muted: #9fc0bd;
+  --c-subtle: #82a6a2;
+  --c-border: #1d3a3f;
+  --c-accent: #ff8270;
+  --c-accent-text: #ff917f;
+  --c-on-accent: #200805;
+  --c-add: #5ee39b;
+  --c-del: #ff6f90;
+  --c-warn: #ffd166;
+  --c-info: #5cc8ff;
+  --c-syn-keyword: #ffa085;
+  --c-syn-string: #8ee8c8;
+  --c-syn-number: #ffd166;
+  --c-syn-comment: #82a6a2;
+  --c-syn-variable: #7dd3fc;
+  --c-syn-tag: #5ee39b;
+  --c-syn-attr: #c8adff;
+  --c-syn-builtin: #7dd3fc;
+  --c-syn-title: #ffb8a6;
+  --c-syn-type: #ffd166;
+  --c-syn-meta: #82a6a2;
+  --c-syn-punct: #c6dedb;
+}
+
+/* Afterglow (dark) */
+[data-theme='afterglow'] {
+  --c-bg: #0e0a16;
+  --c-surface: #160f22;
+  --c-text: #f2ecff;
+  --c-muted: #bbafd6;
+  --c-subtle: #9e92bc;
+  --c-border: #2f2548;
+  --c-accent: #ff4fd8;
+  --c-accent-text: #ff6ade;
+  --c-on-accent: #1e0219;
+  --c-add: #4dffb5;
+  --c-del: #ff5c8a;
+  --c-warn: #ffd84d;
+  --c-info: #4dd8ff;
+  --c-syn-keyword: #ff6ad5;
+  --c-syn-string: #ffe066;
+  --c-syn-number: #ffa06b;
+  --c-syn-comment: #9e92bc;
+  --c-syn-variable: #4dd8ff;
+  --c-syn-tag: #4dffb5;
+  --c-syn-attr: #cc9bff;
+  --c-syn-builtin: #4dd8ff;
+  --c-syn-title: #cc9bff;
+  --c-syn-type: #ffa06b;
+  --c-syn-meta: #9e92bc;
+  --c-syn-punct: #dad1f0;
+}
+
+/* Void (dark) */
+[data-theme='void'] {
+  --c-bg: #000000;
+  --c-surface: #0a0a0a;
+  --c-text: #ffffff;
+  --c-muted: #e2e2e2;
+  --c-subtle: #c6c6c6;
+  --c-border: #8a8a8a;
+  --c-accent: #ffd60a;
+  --c-accent-text: #ffd60a;
+  --c-on-accent: #000000;
+  --c-add: #4dff88;
+  --c-del: #ff7070;
+  --c-warn: #ffb020;
+  --c-info: #6cb6ff;
+  --c-syn-keyword: #ff8ad8;
+  --c-syn-string: #9cf09c;
+  --c-syn-number: #ffc66d;
+  --c-syn-comment: #c6c6c6;
+  --c-syn-variable: #7fdbff;
+  --c-syn-tag: #4dff88;
+  --c-syn-attr: #ffd60a;
+  --c-syn-builtin: #7fdbff;
+  --c-syn-title: #d7a6ff;
+  --c-syn-type: #ffc66d;
+  --c-syn-meta: #c6c6c6;
+  --c-syn-punct: #ffffff;
+}
+
+/* Classic Dark (dark) */
+[data-theme='classic-dark'] {
+  --c-bg: #0d1117;
+  --c-surface: #161b22;
+  --c-text: #f0f6fc;
+  --c-muted: #b6c2cf;
+  --c-subtle: #a5b1be;
+  --c-border: #30363d;
+  --c-accent: #f2f2f2;
+  --c-accent-text: #f2f2f2;
+  --c-on-accent: #111111;
+  --c-add: #4ff0b8;
+  --c-del: #ff9f9f;
+  --c-warn: #ffd766;
+  --c-info: #93c5fd;
+  --c-syn-keyword: #d2a8ff;
+  --c-syn-string: #a5d6ff;
+  --c-syn-number: #79c0ff;
+  --c-syn-comment: #a0a9b3;
+  --c-syn-variable: #ffa657;
+  --c-syn-tag: #7ee787;
+  --c-syn-attr: #79c0ff;
+  --c-syn-builtin: #79c0ff;
+  --c-syn-title: #d2a8ff;
+  --c-syn-type: #ffa657;
+  --c-syn-meta: #a0a9b3;
+  --c-syn-punct: #e6edf3;
+}

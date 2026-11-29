@@ -4,8 +4,6 @@ import {
   ChevronsUpDown,
   ChevronsDownUp,
   MessageSquare,
-  Moon,
-  Sun,
   ChevronUp,
   ChevronDown,
   ToggleRight,
@@ -17,6 +15,7 @@ import ProjectNavigator from './ProjectNavigator';
 import ProgressRingWithStats from './ProgressRing';
 import GitActionPicker from './GitActionPicker';
 import CommentPanel from './CommentPanel';
+import AppearanceButtons from './AppearanceButtons';
 import { useDismissablePopover } from '../hooks/useDismissablePopover';
 import {
   CommitIcon,
@@ -228,8 +227,10 @@ export function SendMediumPicker({
 }
 
 function Header({
-  theme,
-  onToggleTheme,
+  scheme,
+  onToggleScheme,
+  onOpenAppearance,
+  appearanceOpen,
   diffLayout,
   onToggleDiffLayout,
   files,
@@ -458,19 +459,12 @@ function Header({
             <AlignJustify size={20} strokeWidth={1.5} />
           )}
         </button>
-        <button
-          className="theme-toggle"
-          onClick={onToggleTheme}
-          aria-label="Toggle theme"
-          title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
-          type="button"
-        >
-          {theme === 'dark' ? (
-            <Moon size={20} strokeWidth={1.5} className="theme-toggle-icon" />
-          ) : (
-            <Sun size={20} strokeWidth={1.5} className="theme-toggle-icon" />
-          )}
-        </button>
+        <AppearanceButtons
+          scheme={scheme}
+          onToggleScheme={onToggleScheme}
+          onOpenAppearance={onOpenAppearance}
+          appearanceOpen={appearanceOpen}
+        />
         <div className="comments-dropdown-wrap" ref={commentsWrapRef}>
           <button
             ref={commentsButtonRef}

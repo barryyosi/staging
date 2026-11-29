@@ -78,6 +78,20 @@ function ShortcutsModal({ onClose }) {
             </div>
             <div className="shortcut-row">
               <div className="shortcut-keys">
+                <kbd className="shortcut-key">t</kbd>
+              </div>
+              <span className="shortcut-desc">Switch light / dark theme</span>
+            </div>
+            <div className="shortcut-row">
+              <div className="shortcut-keys">
+                <kbd className="shortcut-key">T</kbd>
+              </div>
+              <span className="shortcut-desc">
+                Appearance: themes and fonts
+              </span>
+            </div>
+            <div className="shortcut-row">
+              <div className="shortcut-keys">
                 <kbd className="shortcut-key">?</kbd>
               </div>
               <span className="shortcut-desc">Show this help</span>
