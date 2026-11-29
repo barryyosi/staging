@@ -60,22 +60,28 @@ function PreviewCommentForm({
           aria-label="Comment"
         />
         <div className="comment-form-actions">
-          <button className="btn btn-sm" onClick={onCancel} type="button">
+          <span className="comment-form-hint">
+            <kbd>{modKey}</kbd>
+            <kbd>Enter</kbd>
+            <span className="comment-form-hint-label">
+              to {isEdit ? 'save' : 'comment'}
+            </span>
+          </span>
+          <button
+            className="btn btn-sm btn-secondary"
+            onClick={onCancel}
+            type="button"
+          >
             Cancel
           </button>
-          <div className="comment-form-submit-wrap">
-            <span className="comment-form-hint">
-              <kbd>{modKey}</kbd> + <kbd>Enter</kbd>
-            </span>
-            <button
-              className="btn btn-sm btn-primary"
-              onClick={() => onSubmit(value)}
-              disabled={!canSubmit}
-              type="button"
-            >
-              {isEdit ? 'Save' : 'Comment'}
-            </button>
-          </div>
+          <button
+            className="btn btn-sm btn-primary"
+            onClick={() => onSubmit(value)}
+            disabled={!canSubmit}
+            type="button"
+          >
+            {isEdit ? 'Save' : 'Comment'}
+          </button>
         </div>
       </div>
     </div>
@@ -508,10 +514,10 @@ export default function PreviewBody({
           style={{ top: selectionAnchor.top + 4, left: selectionAnchor.left }}
           onClick={handleCommentClick}
           type="button"
-          title="Add comment"
           aria-label="Add comment on selection"
         >
-          <MessageSquarePlus size={16} strokeWidth={1.5} />
+          <MessageSquarePlus size={15} strokeWidth={1.5} aria-hidden="true" />
+          <span>Comment</span>
         </button>
       )}
 

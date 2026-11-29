@@ -50,22 +50,28 @@ export default function CommentForm({
               aria-label="Comment"
             />
             <div className="comment-form-actions">
-              <button className="btn btn-sm" onClick={onCancel} type="button">
+              <span className="comment-form-hint">
+                <kbd>{modKey}</kbd>
+                <kbd>Enter</kbd>
+                <span className="comment-form-hint-label">
+                  to {initialContent ? 'save' : 'comment'}
+                </span>
+              </span>
+              <button
+                className="btn btn-sm btn-secondary"
+                onClick={onCancel}
+                type="button"
+              >
                 Cancel
               </button>
-              <div className="comment-form-submit-wrap">
-                <span className="comment-form-hint">
-                  <kbd>{modKey}</kbd> + <kbd>Enter</kbd>
-                </span>
-                <button
-                  className="btn btn-sm btn-primary"
-                  onClick={() => onSubmit(value)}
-                  disabled={!canSubmit}
-                  type="button"
-                >
-                  {initialContent ? 'Save' : 'Comment'}
-                </button>
-              </div>
+              <button
+                className="btn btn-sm btn-primary"
+                onClick={() => onSubmit(value)}
+                disabled={!canSubmit}
+                type="button"
+              >
+                {initialContent ? 'Save' : 'Comment'}
+              </button>
             </div>
           </div>
         </div>

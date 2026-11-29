@@ -2029,8 +2029,8 @@ export default function App() {
               {compareBase
                 ? `No changes against ${compareBase}.`
                 : unstagedFiles.length > 0
-                  ? 'No staged changes found. Use "Show unstaged" in the sidebar to stage files.'
-                  : 'No staged changes found.'}
+                  ? 'No staged changes. Turn on Unstaged in the sidebar to stage files.'
+                  : 'No staged changes.'}
             </div>
           ) : (
             <>
@@ -2039,14 +2039,12 @@ export default function App() {
                   Committed successfully!
                 </div>
               )}
-              {loadedFiles.map((file, index) => {
+              {loadedFiles.map((file) => {
                 const filePath = getFilePath(file);
                 return (
                   <DiffViewer
                     key={filePath}
                     file={file}
-                    className="entering"
-                    style={{ animationDelay: `${index * 40}ms` }}
                     fileComments={visibleCommentsByFile[filePath]}
                     activeForm={activeForm}
                     editingComment={editingComment}

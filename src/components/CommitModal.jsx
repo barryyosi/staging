@@ -1,5 +1,6 @@
 import { useState, useRef } from 'react';
 import { useModalAccessibility } from '../hooks/useModalAccessibility';
+import { modKey } from '../utils/platform';
 
 export default function CommitModal({
   actionType,
@@ -31,17 +32,17 @@ export default function CommitModal({
 
   const title =
     actionType === 'commit-and-push'
-      ? 'Commit & Push Changes'
-      : 'Commit Staged Changes';
+      ? 'Commit & push staged changes'
+      : 'Commit staged changes';
   const btnLabel =
-    actionType === 'commit-and-push' ? 'Commit & Push' : 'Commit';
+    actionType === 'commit-and-push' ? 'Commit & push' : 'Commit';
   const titleId = 'commit-modal-title';
 
   return (
     <div className="modal-overlay" onClick={handleOverlayClick}>
       <div
         ref={modalRef}
-        className="modal"
+        className="modal modal-commit"
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
@@ -51,13 +52,18 @@ export default function CommitModal({
         <textarea
           ref={textareaRef}
           aria-label="Commit message"
-          placeholder="Enter commit message..."
+          placeholder="Enter commit message…"
           value={message}
           onChange={(e) => setMessage(e.target.value)}
           onKeyDown={handleKeyDown}
         />
         <div className="modal-actions">
-          <button className="btn" type="button" onClick={onClose}>
+          <span className="modal-hint" aria-hidden="true">
+            <kbd className="shortcut-key">{modKey}</kbd>
+            <kbd className="shortcut-key">↵</kbd>
+            <span>to commit</span>
+          </span>
+          <button className="btn modal-dismiss" type="button" onClick={onClose}>
             Cancel
           </button>
           {onGenerateViaAgent && (
@@ -72,7 +78,7 @@ export default function CommitModal({
               }
               onClick={onGenerateViaAgent}
             >
-              Generate via Agent
+              Generate via agent
             </button>
           )}
           <button

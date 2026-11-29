@@ -1,18 +1,20 @@
 import { useState, useRef, useEffect } from 'react';
 import { modKey } from '../utils/platform';
+import { isFreshComment } from '../utils/freshComment';
 import SentBadge from './SentBadge';
 
 export function FileCommentBubble({ comment, onEdit, onDelete }) {
-  const location = `${comment.file}`;
+  const [isFresh] = useState(() => isFreshComment(comment));
   return (
     <div
       className={`file-comment-row${comment.sentAt ? ' is-sent' : ''}`}
       data-comment-id={comment.id}
     >
-      <div className="comment-bubble">
+      <div className={`comment-bubble${isFresh ? ' is-fresh' : ''}`}>
         <div className="comment-bubble-head">
-          <span className="comment-loc" title={location}>
-            {location}
+          {/* The card it sits in already names the file */}
+          <span className="comment-loc is-file" title={comment.file}>
+            <span className="comment-loc-text">File comment</span>
           </span>
           {comment.sentAt && <SentBadge />}
           <div className="comment-actions">
@@ -73,22 +75,28 @@ export function FileCommentForm({ initialContent, onSubmit, onCancel }) {
             aria-label="File comment"
           />
           <div className="comment-form-actions">
-            <button className="btn btn-sm" onClick={onCancel} type="button">
+            <span className="comment-form-hint">
+              <kbd>{modKey}</kbd>
+              <kbd>Enter</kbd>
+              <span className="comment-form-hint-label">
+                to {initialContent ? 'save' : 'comment'}
+              </span>
+            </span>
+            <button
+              className="btn btn-sm btn-secondary"
+              onClick={onCancel}
+              type="button"
+            >
               Cancel
             </button>
-            <div className="comment-form-submit-wrap">
-              <span className="comment-form-hint">
-                <kbd>{modKey}</kbd> + <kbd>Enter</kbd>
-              </span>
-              <button
-                className="btn btn-sm btn-primary"
-                onClick={() => onSubmit(value)}
-                disabled={!canSubmit}
-                type="button"
-              >
-                {initialContent ? 'Save' : 'Comment'}
-              </button>
-            </div>
+            <button
+              className="btn btn-sm btn-primary"
+              onClick={() => onSubmit(value)}
+              disabled={!canSubmit}
+              type="button"
+            >
+              {initialContent ? 'Save' : 'Comment'}
+            </button>
           </div>
         </div>
       </div>

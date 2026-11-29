@@ -1,6 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import {
-  ChevronUp,
   ChevronDown,
   FileText,
   MessageSquare,
@@ -448,8 +447,8 @@ export default function PreviewApp({ preview, config }) {
           <h1 className="logo">staging</h1>
           <span className="separator" />
           <span className="preview-standalone-filename" title={documentPath}>
-            <FileText size={14} strokeWidth={1.5} />
-            {filePath}
+            <FileText size={14} strokeWidth={1.5} aria-hidden="true" />
+            <span className="preview-standalone-path">{filePath}</span>
           </span>
         </div>
         <div className="header-right">
@@ -495,7 +494,7 @@ export default function PreviewApp({ preview, config }) {
           <div className="comments-dropdown-wrap" ref={commentsWrapRef}>
             <button
               ref={commentsButtonRef}
-              className={`btn-comments${commentsOpen ? ' is-open' : ''}`}
+              className={`btn-comments icon-btn${commentsOpen ? ' is-open' : ''}`}
               onClick={handleToggleComments}
               aria-label={
                 commentsOpen
@@ -508,7 +507,7 @@ export default function PreviewApp({ preview, config }) {
               title="Comments"
               type="button"
             >
-              <MessageSquare size={16} strokeWidth={1.5} />
+              <MessageSquare size={18} strokeWidth={1.6} />
               {reviewItemCount > 0 && (
                 <span className="btn-badge">{reviewItemCount}</span>
               )}
@@ -534,7 +533,7 @@ export default function PreviewApp({ preview, config }) {
           </div>
           <div className="header-actions">
             <div
-              className={`split-btn-wrap header-action-split${pickerOpen ? ' is-open' : ''}`}
+              className={`split-btn-wrap header-action-split header-action-send${pickerOpen ? ' is-open' : ''}`}
             >
               <button
                 className={`btn btn-secondary header-action-btn split-btn-main${canSend ? ' is-ready' : ''}`}
@@ -542,7 +541,10 @@ export default function PreviewApp({ preview, config }) {
                 onClick={handleSendComments}
                 type="button"
               >
-                Send to Agent
+                <span className="header-action-label">
+                  Send
+                  <span className="header-action-label-extra"> to agent</span>
+                </span>
                 {reviewItemCount > 0 && (
                   <span className="btn-badge">{reviewItemCount}</span>
                 )}
@@ -562,11 +564,11 @@ export default function PreviewApp({ preview, config }) {
                 title="Choose send mediums"
                 type="button"
               >
-                {pickerOpen ? (
-                  <ChevronUp size={20} strokeWidth={1.5} />
-                ) : (
-                  <ChevronDown size={20} strokeWidth={1.5} />
-                )}
+                <ChevronDown
+                  size={16}
+                  strokeWidth={1.75}
+                  className="split-btn-chevron"
+                />
               </button>
               {pickerOpen && (
                 <SendMediumPicker

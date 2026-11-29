@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useCallback, useMemo, memo } from 'react';
 import {
+  Check,
   GitBranch,
   GitCompare,
   GitPullRequestArrow,
@@ -12,6 +13,16 @@ const WORKTREE_DROPDOWN_ID = 'worktree-dropdown';
 const COMPARE_DROPDOWN_ID = 'compare-dropdown';
 // Above this many branches the compare dropdown gets a filter box.
 const COMPARE_FILTER_THRESHOLD = 8;
+
+// Leading column shared by every row, so labels line up whether or not the
+// row is the current one
+function MenuCheck({ checked }) {
+  return (
+    <span className="nav-dropdown-lead" aria-hidden="true">
+      {checked && <Check size={14} strokeWidth={2} />}
+    </span>
+  );
+}
 
 function ProjectDropdown({ id, projects, currentPath, onSelect, onClose }) {
   return (
@@ -27,8 +38,16 @@ function ProjectDropdown({ id, projects, currentPath, onSelect, onClose }) {
           }}
           type="button"
         >
+          <MenuCheck checked={project.path === currentPath} />
           <span className="nav-dropdown-item-name">{project.name}</span>
-          {project.hasStagedChanges && <span className="nav-dropdown-dot" />}
+          {project.hasStagedChanges && (
+            <span
+              className="nav-dropdown-dot"
+              title="Has staged changes"
+              aria-label="Has staged changes"
+              role="img"
+            />
+          )}
         </button>
       ))}
     </div>
@@ -54,7 +73,8 @@ function WorktreeDropdown({ id, worktrees, onSelect, onClose }) {
           }}
           type="button"
         >
-          <span className="nav-dropdown-item-name">{wt.branch}</span>
+          <MenuCheck checked={wt.isCurrent} />
+          <span className="nav-dropdown-item-name nav-ref">{wt.branch}</span>
         </button>
       ))}
     </div>
@@ -139,7 +159,6 @@ function CompareDropdown({
     onClose();
   };
 
-  let lastGroup = null;
   return (
     <div className="nav-dropdown nav-dropdown-compare">
       {showFilter && (
@@ -148,7 +167,7 @@ function CompareDropdown({
             ref={inputRef}
             type="text"
             aria-label="Filter branches"
-            placeholder="Filter branches..."
+            placeholder="Filter branches…"
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
             onKeyDown={(e) => {
@@ -173,15 +192,15 @@ function CompareDropdown({
           onClick={() => select(null)}
           type="button"
         >
+          <MenuCheck checked={!compareBase} />
           <span className="nav-dropdown-item-name">Staged changes</span>
-          <span className="nav-dropdown-item-hint">HEAD</span>
+          <span className="nav-dropdown-item-hint nav-ref">HEAD</span>
         </button>
-        {visible.map((entry) => {
+        {visible.map((entry, index) => {
           const heading =
-            entry.group !== lastGroup
+            index === 0 || visible[index - 1].group !== entry.group
               ? compareGroupLabel(entry.group, pullRequest)
               : null;
-          lastGroup = entry.group;
           const active = entry.name === compareBase;
           return (
             <div key={entry.name}>
@@ -196,7 +215,10 @@ function CompareDropdown({
                 type="button"
                 title={entry.title || entry.name}
               >
-                <span className="nav-dropdown-item-name">{entry.name}</span>
+                <MenuCheck checked={active} />
+                <span className="nav-dropdown-item-name nav-ref">
+                  {entry.name}
+                </span>
                 {entry.hint && (
                   <span className="nav-dropdown-item-hint">{entry.hint}</span>
                 )}
@@ -224,11 +246,17 @@ function CompareDropdown({
             title={pullRequest.title}
             onClick={onClose}
           >
-            <GitPullRequestArrow size={14} strokeWidth={1.5} />
+            <span className="nav-dropdown-lead" aria-hidden="true">
+              <GitPullRequestArrow size={14} strokeWidth={1.5} />
+            </span>
             <span className="nav-dropdown-item-name">
               Open #{pullRequest.number} on {pullRequest.platformLabel}
             </span>
-            <ExternalLink size={12} strokeWidth={1.5} />
+            <ExternalLink
+              size={12}
+              strokeWidth={1.5}
+              className="nav-dropdown-external"
+            />
           </a>
         )}
       </div>
@@ -320,7 +348,9 @@ function ProjectNavigator({
   return (
     <nav className="project-nav">
       <h1 className="logo">staging</h1>
-      <span className="nav-slash">/</span>
+      <span className="nav-slash" aria-hidden="true">
+        /
+      </span>
 
       <div className="nav-segment-wrap" ref={projectRef}>
         <button
@@ -360,7 +390,9 @@ function ProjectNavigator({
         )}
       </div>
 
-      <span className="nav-slash">/</span>
+      <span className="nav-slash" aria-hidden="true">
+        /
+      </span>
 
       <div className="nav-segment-wrap" ref={worktreeRef}>
         <button
@@ -383,7 +415,7 @@ function ProjectNavigator({
           type="button"
         >
           <GitBranch size={14} strokeWidth={1.5} className="nav-segment-icon" />
-          <span className="nav-segment-label" title={branch}>
+          <span className="nav-segment-label nav-ref" title={branch}>
             {branch}
           </span>
           {hasMultipleWorktrees && (
@@ -435,7 +467,13 @@ function ProjectNavigator({
               className="nav-segment-icon"
             />
             <span className="nav-segment-label">
-              {compareBase ? `vs ${compareBase}` : 'staged'}
+              {compareBase ? (
+                <>
+                  vs <span className="nav-ref">{compareBase}</span>
+                </>
+              ) : (
+                'Staged'
+              )}
             </span>
             {comparingRequest && (
               <span className="nav-segment-badge">#{pullRequest.number}</span>

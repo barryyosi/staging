@@ -12,6 +12,13 @@
 ### Changes
 - Fonts ship with the app instead of loading from Google Fonts, so staging no longer makes that request on every launch and looks the same offline.
 - Every built-in palette meets WCAG AA contrast for text, syntax colors on added and removed lines, and controls (checked by `tests/theme-contrast-verify.js`).
+- A design pass over the whole interface. Labels are in sentence case in the interface font. The header reads as one line (project, branch, "2 of 5 reviewed"), groups its view, appearance and help buttons, and makes "Send to agent" the one filled button. Every menu shares one style, and every control shows a visible focus ring from the keyboard.
+- The header drops words as the window narrows instead of scrolling sideways.
+- Diff rows, line numbers and the inline editor follow the chosen code size.
+- The comment box grows with its text and shows its shortcut. A line comment stays open after you post or save it, so you see it land.
+- Marking the last file reviewed closes the progress ring with a check.
+- Menus are opaque, so code no longer shows through them.
+- Retrying after "Could not reach the staging server" keeps the message up and says "Retrying…".
 
 ## 0.7.0 - 2026-09-19
 

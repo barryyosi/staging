@@ -74,7 +74,9 @@
   --bg-surface-2: color-mix(in oklab, var(--c-text) 3%, var(--c-surface));
   --bg-hover: color-mix(in oklab, var(--c-text) 6%, var(--c-surface));
   --bg-selected: color-mix(in oklab, var(--c-accent) 14%, var(--c-surface));
-  --bg-dropdown: color-mix(in oklab, var(--c-surface) 94%, transparent);
+  /* Opaque: menus live inside the header, whose backdrop-filter stops theirs
+     from blurring the diff, so any translucency lets code show through */
+  --bg-dropdown: var(--c-surface);
   --bg-comment-bubble: color-mix(in oklab, var(--c-surface) 82%, transparent);
   --header-bg: color-mix(in oklab, var(--c-bg) 82%, transparent);
   --header-border: color-mix(in oklab, var(--c-text) 9%, transparent);

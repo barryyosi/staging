@@ -1,5 +1,7 @@
-import { memo } from 'react';
+import { memo, useState } from 'react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { isLineRange } from '../utils/format';
+import { isFreshComment } from '../utils/freshComment';
 import SentBadge from './SentBadge';
 
 function CommentBubble({
@@ -13,6 +15,7 @@ function CommentBubble({
   onNextComment = null,
   colSpan = 3,
 }) {
+  const [isFresh] = useState(() => isFreshComment(comment));
   const location = isLineRange(comment)
     ? `${comment.file}:${comment.startLine}-${comment.line}`
     : `${comment.file}:${comment.line}`;
@@ -25,10 +28,10 @@ function CommentBubble({
       style={{ '--comment-stack-index': stackIndex }}
     >
       <td className="comment-form-cell" colSpan={colSpan}>
-        <div className="comment-bubble">
+        <div className={`comment-bubble${isFresh ? ' is-fresh' : ''}`}>
           <div className="comment-bubble-head">
             <span className="comment-loc" title={location}>
-              {location}
+              <span className="comment-loc-text">{location}</span>
             </span>
             {comment.sentAt && <SentBadge />}
             <div className="comment-actions">
@@ -41,7 +44,7 @@ function CommentBubble({
                     aria-label="Show previous comment"
                     title="Previous comment"
                   >
-                    Prev
+                    <ChevronLeft size={14} strokeWidth={1.75} />
                   </button>
                   <span className="comment-pager-index">
                     {commentIndex + 1}/{commentCount}
@@ -53,7 +56,7 @@ function CommentBubble({
                     aria-label="Show next comment"
                     title="Next comment"
                   >
-                    Next
+                    <ChevronRight size={14} strokeWidth={1.75} />
                   </button>
                 </div>
               )}

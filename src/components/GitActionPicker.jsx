@@ -61,11 +61,10 @@ export default function GitActionPicker({
   return (
     <div
       id={id}
-      className="send-medium-picker"
+      className="send-medium-picker git-action-picker"
       ref={ref}
       role="menu"
       aria-labelledby={labelledBy || titleId}
-      style={{ right: 0, left: 'auto', minWidth: '160px' }}
     >
       <div className="send-medium-title" id={titleId}>
         Git actions

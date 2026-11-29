@@ -114,26 +114,30 @@ export default function FileEditor({
         disabled={saving}
       />
       <div className="file-editor-actions">
-        <span className="file-editor-status">
+        <span
+          className={`file-editor-status${dirty && !saving ? ' is-dirty' : ''}`}
+        >
           {saving
-            ? 'Saving...'
+            ? 'Saving…'
             : dirty
               ? restored
                 ? 'Restored unsaved draft'
                 : 'Unsaved changes'
               : 'No changes'}
         </span>
+        <span className="comment-form-hint">
+          <kbd>{modKey}</kbd>
+          <kbd>Enter</kbd>
+          <span className="comment-form-hint-label">to save</span>
+        </span>
         <button
-          className="btn btn-sm"
+          className="btn btn-sm btn-secondary"
           type="button"
           onClick={handleCancel}
           disabled={saving}
         >
           Cancel
         </button>
-        <span className="comment-form-hint">
-          <kbd>{modKey}</kbd> + <kbd>Enter</kbd>
-        </span>
         <button
           className="btn btn-sm btn-primary"
           type="button"

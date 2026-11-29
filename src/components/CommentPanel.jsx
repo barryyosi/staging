@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useCallback, memo } from 'react';
-import { X, Quote, StickyNote, History, Check } from 'lucide-react';
+import { X, Quote, StickyNote, History, Check, Plus } from 'lucide-react';
 import { modKey } from '../utils/platform';
 import { describeLines } from '../utils/format';
 import { slugify } from '../utils/escape';
@@ -55,26 +55,26 @@ function GeneralNoteSection({
             aria-label="General review note"
           />
           <div className="general-note-actions">
+            <span className="comment-form-hint">
+              <kbd>{modKey}</kbd>
+              <kbd>Enter</kbd>
+              <span className="comment-form-hint-label">to save</span>
+            </span>
             <button
-              className="btn btn-sm"
+              className="btn btn-sm btn-secondary"
               onClick={() => onToggleEdit(false)}
               type="button"
             >
               Cancel
             </button>
-            <div className="general-note-submit-wrap">
-              <span className="comment-form-hint">
-                <kbd>{modKey}</kbd> + <kbd>Enter</kbd>
-              </span>
-              <button
-                className="btn btn-sm btn-primary"
-                onClick={() => onSave(draft)}
-                disabled={!draft.trim()}
-                type="button"
-              >
-                Save
-              </button>
-            </div>
+            <button
+              className="btn btn-sm btn-primary"
+              onClick={() => onSave(draft)}
+              disabled={!draft.trim()}
+              type="button"
+            >
+              Save
+            </button>
           </div>
         </div>
       </div>
@@ -89,8 +89,8 @@ function GeneralNoteSection({
           General note
           {!generalNotePending && (
             <span className="panel-status-chip is-sent" title="Already sent">
-              <Check size={10} strokeWidth={2} />
-              sent
+              <Check size={11} strokeWidth={2.25} aria-hidden="true" />
+              Sent
             </span>
           )}
         </div>
@@ -130,8 +130,8 @@ function GeneralNoteSection({
         onClick={() => onToggleEdit(true)}
         type="button"
       >
-        <StickyNote size={14} strokeWidth={1.5} />
-        Add review note
+        <StickyNote size={14} strokeWidth={1.5} aria-hidden="true" />
+        Add a general note
       </button>
     </div>
   );
@@ -153,15 +153,17 @@ function splitByStatus(commentsByFile) {
 }
 
 const STATUS_CHIP = {
-  sent: { label: 'sent', title: 'Already sent to the agent' },
+  sent: { label: 'Sent', title: 'Already sent to the agent' },
   stale: {
-    label: 'file changed',
+    label: 'File changed',
     title: 'The file changed since; this was probably addressed',
   },
 };
 
 function CommentLocation({ comment }) {
-  if (comment.lineType === 'file') return 'File comment';
+  if (comment.lineType === 'file') {
+    return <span className="panel-line-ref-label">File comment</span>;
+  }
   if (comment.lineType === 'preview') {
     // Quote only, no line number: the panel reads the store, whose srcLine
     // goes stale as soon as the document is edited above the comment. The
@@ -170,12 +172,21 @@ function CommentLocation({ comment }) {
     const label = comment.selectedText || comment.anchorText || '';
     return (
       <span className="panel-quote-ref">
-        <Quote size={12} strokeWidth={1.5} />
+        <Quote size={12} strokeWidth={1.5} aria-hidden="true" />
         {label.length > 50 ? label.slice(0, 50) + '...' : label}
       </span>
     );
   }
   return describeLines(comment);
+}
+
+function GroupHeading({ file, count }) {
+  return (
+    <h3 title={file}>
+      <span className="panel-group-path">{file}</span>
+      {count > 1 && <span className="panel-group-count">{count}</span>}
+    </h3>
+  );
 }
 
 function CommentItem({ comment, onActivate, onDelete }) {
@@ -209,7 +220,9 @@ function CommentItem({ comment, onActivate, onDelete }) {
         <CommentLocation comment={comment} />
         {chip && (
           <span className={`panel-status-chip is-${status}`} title={chip.title}>
-            {status === 'sent' && <Check size={10} strokeWidth={2} />}
+            {status === 'sent' && (
+              <Check size={11} strokeWidth={2.25} aria-hidden="true" />
+            )}
             {chip.label}
           </span>
         )}
@@ -321,6 +334,7 @@ function CommentPanel({
   );
 
   const { pending, previous } = splitByStatus(commentsByFile);
+  const isEmpty = pending.length === 0 && previous.length === 0 && !generalNote;
 
   return (
     <aside
@@ -331,12 +345,14 @@ function CommentPanel({
     >
       <div className="panel-header">
         <h2>
-          Comments (<span className="comment-count">{reviewItemCount}</span>)
+          Comments
+          <span className="comment-count panel-count">{reviewItemCount}</span>
         </h2>
         <button
           className="panel-dismiss-all-btn"
           type="button"
           onClick={onDismissAll}
+          disabled={isEmpty}
         >
           Dismiss all
         </button>
@@ -351,9 +367,26 @@ function CommentPanel({
           onSave={onSaveGeneralNote}
           onClear={onClearGeneralNote}
         />
+        {pending.length === 0 && (
+          <div className="panel-empty">
+            <p className="panel-empty-title">
+              {previous.length > 0 ? 'Nothing new to send' : 'No comments yet'}
+            </p>
+            <p className="panel-empty-hint">
+              Hover a line and click{' '}
+              <span className="panel-empty-key" role="img" aria-label="+">
+                <Plus size={12} strokeWidth={1.75} aria-hidden="true" />
+              </span>{' '}
+              in the gutter to comment.
+            </p>
+            <p className="panel-empty-hint">
+              Drag down the gutter to cover a range.
+            </p>
+          </div>
+        )}
         {pending.map(([file, fileComments]) => (
           <div key={file} className="panel-comment-group">
-            <h3>{file}</h3>
+            <GroupHeading file={file} count={fileComments.length} />
             {fileComments.map((c) => (
               <CommentItem
                 key={c.id}
@@ -371,8 +404,9 @@ function CommentPanel({
           >
             <div className="panel-stale-header">
               <span className="panel-stale-title">
-                <History size={12} strokeWidth={1.5} />
-                Earlier ({previousCount})
+                <History size={13} strokeWidth={1.5} aria-hidden="true" />
+                Earlier
+                <span className="panel-count">{previousCount}</span>
               </span>
               <button
                 className="panel-dismiss-all-btn"
@@ -388,7 +422,7 @@ function CommentPanel({
             </p>
             {previous.map(([file, fileComments]) => (
               <div key={file} className="panel-comment-group">
-                <h3>{file}</h3>
+                <GroupHeading file={file} count={fileComments.length} />
                 {fileComments.map((c) => (
                   <CommentItem
                     key={c.id}

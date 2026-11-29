@@ -4,10 +4,9 @@ import {
   ChevronsUpDown,
   ChevronsDownUp,
   MessageSquare,
-  ChevronUp,
   ChevronDown,
-  ToggleRight,
-  ToggleLeft,
+  Check,
+  PenLine,
   Columns2,
   AlignJustify,
 } from 'lucide-react';
@@ -30,7 +29,7 @@ import {
 const MEDIUM_META = {
   clipboard: { label: 'Clipboard' },
   file: { label: 'File' },
-  cli: { label: 'CLI Stdout' },
+  cli: { label: 'CLI stdout' },
 };
 
 const ALL_MEDIUMS = ['clipboard', 'file', 'cli'];
@@ -73,7 +72,7 @@ function NoCommentsDialog({ onSendApproval, onSendCustom, onClose }) {
         <textarea
           ref={textareaRef}
           className="no-comments-custom-input"
-          placeholder="Type your message..."
+          placeholder="Type your message…"
           value={customMsg}
           onChange={(e) => setCustomMsg(e.target.value)}
           onKeyDown={(e) => {
@@ -121,26 +120,30 @@ function NoCommentsDialog({ onSendApproval, onSendCustom, onClose }) {
           onClick={onSendApproval}
           type="button"
         >
-          <span className="no-comments-option-icon">&#10003;</span>
-          <div>
-            <div className="no-comments-option-label">Approve</div>
-            <div className="no-comments-option-desc">
+          <span className="no-comments-option-icon" aria-hidden="true">
+            <Check size={16} strokeWidth={1.75} />
+          </span>
+          <span className="no-comments-option-text">
+            <span className="no-comments-option-label">Approve</span>
+            <span className="no-comments-option-desc">
               Send &ldquo;Looks good, no changes needed&rdquo;
-            </div>
-          </div>
+            </span>
+          </span>
         </button>
         <button
           className="no-comments-option"
           onClick={() => setMode('custom')}
           type="button"
         >
-          <span className="no-comments-option-icon">&#9998;</span>
-          <div>
-            <div className="no-comments-option-label">Custom message</div>
-            <div className="no-comments-option-desc">
+          <span className="no-comments-option-icon" aria-hidden="true">
+            <PenLine size={16} strokeWidth={1.75} />
+          </span>
+          <span className="no-comments-option-text">
+            <span className="no-comments-option-label">Custom message</span>
+            <span className="no-comments-option-desc">
               Write your own feedback
-            </div>
-          </div>
+            </span>
+          </span>
         </button>
       </div>
     </div>
@@ -204,20 +207,13 @@ export function SendMediumPicker({
               aria-label={`${checked ? 'Disable' : 'Enable'} ${meta.label}`}
               onClick={() => onToggleMedium(mediumId)}
             >
+              <span
+                className={`send-medium-toggle${checked ? ' is-selected' : ''}`}
+                aria-hidden="true"
+              >
+                {checked && <Check size={14} strokeWidth={2} />}
+              </span>
               <span className="send-medium-option-label">{meta.label}</span>
-              {checked ? (
-                <ToggleRight
-                  className={`send-medium-toggle${checked ? ' is-selected' : ''}`}
-                  size={20}
-                  strokeWidth={1.5}
-                />
-              ) : (
-                <ToggleLeft
-                  className="send-medium-toggle"
-                  size={20}
-                  strokeWidth={1.5}
-                />
-              )}
             </button>
           );
         })}
@@ -411,113 +407,121 @@ function Header({
         ) : (
           <h1 className="logo">staging</h1>
         )}
-        <span className="separator" />
+        <span className="header-divider" aria-hidden="true" />
         <ProgressRingWithStats files={files} reviewedFiles={reviewedFiles} />
       </div>
       <div className="header-right">
-        <button
-          className="btn-shortcuts"
-          onClick={onShowShortcuts}
-          aria-label="Show keyboard shortcuts"
-          title="Keyboard shortcuts (?)"
-          type="button"
-        >
-          <HelpCircle size={20} strokeWidth={1.5} />
-        </button>
-        <button
-          className="btn-collapse-all"
-          onClick={onToggleCollapseAll}
-          aria-label={allCollapsed ? 'Expand all files' : 'Collapse all files'}
-          title={allCollapsed ? 'Expand all files' : 'Collapse all files'}
-          type="button"
-        >
-          {allCollapsed ? (
-            <ChevronsUpDown size={20} strokeWidth={1.5} />
-          ) : (
-            <ChevronsDownUp size={20} strokeWidth={1.5} />
-          )}
-        </button>
-        <button
-          className="btn-diff-layout"
-          onClick={onToggleDiffLayout}
-          aria-label={
-            diffLayout === 'split'
-              ? 'Switch to unified diff'
-              : 'Switch to side-by-side diff'
-          }
-          aria-pressed={diffLayout === 'split'}
-          title={
-            diffLayout === 'split'
-              ? 'Switch to unified diff'
-              : 'Switch to side-by-side diff'
-          }
-          type="button"
-        >
-          {diffLayout === 'split' ? (
-            <Columns2 size={20} strokeWidth={1.5} />
-          ) : (
-            <AlignJustify size={20} strokeWidth={1.5} />
-          )}
-        </button>
-        <AppearanceButtons
-          scheme={scheme}
-          onToggleScheme={onToggleScheme}
-          onOpenAppearance={onOpenAppearance}
-          appearanceOpen={appearanceOpen}
-        />
-        <div className="comments-dropdown-wrap" ref={commentsWrapRef}>
+        <div className="header-group" role="group" aria-label="View">
           <button
-            ref={commentsButtonRef}
-            className={`btn-comments${commentsOpen ? ' is-open' : ''}`}
-            onClick={handleToggleComments}
+            className="btn-collapse-all icon-btn"
+            onClick={onToggleCollapseAll}
             aria-label={
-              commentsOpen
-                ? 'Close comments dropdown'
-                : 'Open comments dropdown'
+              allCollapsed ? 'Expand all files' : 'Collapse all files'
             }
-            aria-haspopup="dialog"
-            aria-expanded={commentsOpen}
-            aria-controls={commentsOpen ? COMMENTS_PANEL_ID : undefined}
-            title="Comments"
+            title={allCollapsed ? 'Expand all files' : 'Collapse all files'}
             type="button"
           >
-            <MessageSquare size={16} strokeWidth={1.5} />
-            {reviewItemCount > 0 ? (
-              <span className="btn-badge">{reviewItemCount}</span>
-            ) : previousCount > 0 ? (
-              // Only already-sent or stale comments: worth a muted hint that
-              // the panel is not empty
-              <span
-                className="btn-badge btn-badge-stale"
-                title={`${previousCount} earlier comment${previousCount === 1 ? '' : 's'}, not in the next send`}
-              >
-                {previousCount}
-              </span>
-            ) : null}
+            {allCollapsed ? (
+              <ChevronsUpDown size={18} strokeWidth={1.6} />
+            ) : (
+              <ChevronsDownUp size={18} strokeWidth={1.6} />
+            )}
           </button>
-          {commentsOpen && (
-            <CommentPanel
-              id={COMMENTS_PANEL_ID}
-              commentsByFile={commentsByFile}
-              reviewItemCount={reviewItemCount}
-              previousCount={previousCount}
-              onDeleteComment={onDeleteComment}
-              onDismissAll={onDismissAllComments}
-              onClearPrevious={onClearPreviousComments}
-              onSelectComment={() => closeComments(true)}
-              onSelectFile={onSelectFile}
-              generalNote={generalNote}
-              generalNotePending={generalNotePending}
-              isEditingGeneralNote={isEditingGeneralNote}
-              onToggleEditGeneralNote={onToggleEditGeneralNote}
-              onSaveGeneralNote={onSaveGeneralNote}
-              onClearGeneralNote={onClearGeneralNote}
-            />
-          )}
+          <button
+            className="btn-diff-layout icon-btn"
+            onClick={onToggleDiffLayout}
+            aria-label={
+              diffLayout === 'split'
+                ? 'Switch to unified diff'
+                : 'Switch to side-by-side diff'
+            }
+            aria-pressed={diffLayout === 'split'}
+            title={
+              diffLayout === 'split'
+                ? 'Switch to unified diff'
+                : 'Switch to side-by-side diff'
+            }
+            type="button"
+          >
+            {diffLayout === 'split' ? (
+              <Columns2 size={18} strokeWidth={1.6} />
+            ) : (
+              <AlignJustify size={18} strokeWidth={1.6} />
+            )}
+          </button>
+        </div>
+        <div className="header-group" role="group" aria-label="Appearance">
+          <AppearanceButtons
+            scheme={scheme}
+            onToggleScheme={onToggleScheme}
+            onOpenAppearance={onOpenAppearance}
+            appearanceOpen={appearanceOpen}
+          />
+        </div>
+        <div className="header-group">
+          <button
+            className="btn-shortcuts icon-btn"
+            onClick={onShowShortcuts}
+            aria-label="Show keyboard shortcuts"
+            title="Keyboard shortcuts (?)"
+            type="button"
+          >
+            <HelpCircle size={18} strokeWidth={1.6} />
+          </button>
         </div>
         <div className="header-actions">
+          <div className="comments-dropdown-wrap" ref={commentsWrapRef}>
+            <button
+              ref={commentsButtonRef}
+              className={`btn-comments icon-btn${commentsOpen ? ' is-open' : ''}`}
+              onClick={handleToggleComments}
+              aria-label={
+                commentsOpen
+                  ? 'Close comments dropdown'
+                  : 'Open comments dropdown'
+              }
+              aria-haspopup="dialog"
+              aria-expanded={commentsOpen}
+              aria-controls={commentsOpen ? COMMENTS_PANEL_ID : undefined}
+              title="Comments"
+              type="button"
+            >
+              <MessageSquare size={18} strokeWidth={1.6} />
+              {reviewItemCount > 0 ? (
+                <span className="btn-badge">{reviewItemCount}</span>
+              ) : previousCount > 0 ? (
+                // Only already-sent or stale comments: worth a muted hint that
+                // the panel is not empty
+                <span
+                  className="btn-badge btn-badge-stale"
+                  title={`${previousCount} earlier comment${previousCount === 1 ? '' : 's'}, not in the next send`}
+                >
+                  {previousCount}
+                </span>
+              ) : null}
+            </button>
+            {commentsOpen && (
+              <CommentPanel
+                id={COMMENTS_PANEL_ID}
+                commentsByFile={commentsByFile}
+                reviewItemCount={reviewItemCount}
+                previousCount={previousCount}
+                onDeleteComment={onDeleteComment}
+                onDismissAll={onDismissAllComments}
+                onClearPrevious={onClearPreviousComments}
+                onSelectComment={() => closeComments(true)}
+                onSelectFile={onSelectFile}
+                generalNote={generalNote}
+                generalNotePending={generalNotePending}
+                isEditingGeneralNote={isEditingGeneralNote}
+                onToggleEditGeneralNote={onToggleEditGeneralNote}
+                onSaveGeneralNote={onSaveGeneralNote}
+                onClearGeneralNote={onClearGeneralNote}
+              />
+            )}
+          </div>
           <div
-            className={`split-btn-wrap header-action-split${pickerOpen ? ' is-open' : ''}`}
+            className={`split-btn-wrap header-action-split header-action-send${pickerOpen ? ' is-open' : ''}`}
           >
             <button
               className={`btn btn-secondary header-action-btn split-btn-main${canSend ? ' is-ready' : ''}`}
@@ -525,7 +529,9 @@ function Header({
               onClick={handleMainClick}
               type="button"
             >
-              Send to Agent
+              <span className="header-action-label">
+                Send<span className="header-action-label-extra"> to agent</span>
+              </span>
               {hasReviewItems && (
                 <span className="btn-badge">{reviewItemCount}</span>
               )}
@@ -543,11 +549,11 @@ function Header({
               title="Choose send mediums"
               type="button"
             >
-              {pickerOpen ? (
-                <ChevronUp size={20} strokeWidth={1.5} />
-              ) : (
-                <ChevronDown size={20} strokeWidth={1.5} />
-              )}
+              <ChevronDown
+                size={16}
+                strokeWidth={1.75}
+                className="split-btn-chevron"
+              />
             </button>
             {pickerOpen && (
               <SendMediumPicker
@@ -567,19 +573,17 @@ function Header({
             )}
           </div>
           <div
-            className={`split-btn-wrap header-action-split${gitPickerOpen ? ' is-open' : ''}`}
+            className={`split-btn-wrap header-action-split header-action-commit${gitPickerOpen ? ' is-open' : ''}`}
           >
             <button
               className="btn btn-secondary header-action-btn split-btn-main"
               disabled={committed}
               onClick={() => onGitAction(gitActionType || 'commit')}
+              title={gitLabel}
               type="button"
             >
-              <GitIcon
-                className="git-action-icon"
-                style={{ marginRight: '10px' }}
-              />
-              {gitLabel}
+              <GitIcon className="git-action-icon" />
+              <span className="header-action-label">{gitLabel}</span>
             </button>
             <button
               ref={gitPickerToggleRef}
@@ -593,11 +597,11 @@ function Header({
               title="Git actions"
               type="button"
             >
-              {gitPickerOpen ? (
-                <ChevronUp size={20} strokeWidth={1.5} />
-              ) : (
-                <ChevronDown size={20} strokeWidth={1.5} />
-              )}
+              <ChevronDown
+                size={16}
+                strokeWidth={1.75}
+                className="split-btn-chevron"
+              />
             </button>
             {gitPickerOpen && (
               <GitActionPicker
@@ -619,7 +623,7 @@ function Header({
             type="button"
           >
             <span className="update-indicator-dot" />
-            <span className="update-indicator-label">update</span>
+            <span className="update-indicator-label">Update</span>
           </button>
         )}
         {updateStatus?.status === 'updating' && (
@@ -629,7 +633,7 @@ function Header({
             type="button"
           >
             <span className="update-indicator-dot" />
-            <span className="update-indicator-label">updating</span>
+            <span className="update-indicator-label">Updating</span>
           </button>
         )}
         {updateStatus?.status === 'restart-needed' && (
@@ -640,7 +644,7 @@ function Header({
             type="button"
           >
             <span className="update-indicator-dot" />
-            <span className="update-indicator-label">restart</span>
+            <span className="update-indicator-label">Restart</span>
           </button>
         )}
       </div>

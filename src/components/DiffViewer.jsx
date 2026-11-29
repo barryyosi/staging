@@ -18,8 +18,6 @@ import {
   ChevronUp,
   ChevronsUpDown,
   MessageSquarePlus,
-  CheckCircle,
-  Circle,
   Copy,
   Pencil,
 } from 'lucide-react';
@@ -41,6 +39,42 @@ import { MarqueeFileName } from './FileSidebar';
 
 const EMPTY_SET = new Set();
 
+const STATUS_LABELS = {
+  added: 'Added',
+  modified: 'Modified',
+  deleted: 'Deleted',
+  renamed: 'Renamed',
+  copied: 'Copied',
+};
+
+// "@@ -1,7 +1,12 @@ function name" -> the range, then the enclosing scope
+// git names after it (often empty)
+function splitHunkHeader(header = '') {
+  const match = header.match(/^(@@.*?@@)(.*)$/);
+  return match ? [match[1], match[2]] : [header, ''];
+}
+
+// One drawing for both states, so marking a file reviewed can animate: the
+// ring fills and the check draws in (see .reviewed-mark-* in style.css)
+function ReviewedMark() {
+  return (
+    <svg
+      className="reviewed-mark"
+      width="18"
+      height="18"
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+    >
+      <circle className="reviewed-mark-ring" cx="12" cy="12" r="9.25" />
+      <path
+        className="reviewed-mark-check"
+        d="M7.75 12.35l2.85 2.85 5.6-5.85"
+        pathLength="1"
+      />
+    </svg>
+  );
+}
+
 const lineNumOf = (change) =>
   change.type === 'context' ? change.ln2 : change.ln;
 
@@ -59,12 +93,14 @@ function rangeBetween(changes, fromKey, toKey) {
 }
 
 function HunkHeader({ chunk, colSpan = 3 }) {
+  const [range, scope] = splitHunkHeader(chunk.header);
   return (
     <tr className="diff-hunk-header">
       <td className="line-action" />
       <td className="line-num" />
       <td className="line-content" colSpan={colSpan - 2}>
-        {chunk.header}
+        <span className="hunk-range">{range}</span>
+        {scope && <span className="hunk-context">{scope}</span>}
       </td>
     </tr>
   );
@@ -95,7 +131,7 @@ function HunkActions({
   return (
     <div className="hunk-action-pill">
       <button
-        className="hunk-action-btn"
+        className="hunk-action-btn hunk-action-revert"
         type="button"
         title="Revert hunk"
         aria-label="Revert hunk"
@@ -519,8 +555,6 @@ function ExpandRow({ gap, expandedData, onExpand, colSpan = 3 }) {
 
 function DiffViewer({
   file,
-  className,
-  style,
   fileComments,
   activeForm,
   editingComment,
@@ -610,6 +644,9 @@ function DiffViewer({
 
   const filePath = file.to || file.from;
   const canPreview = isPreviewable(filePath);
+  const pathSlash = filePath.lastIndexOf('/');
+  const fileDir = filePath.slice(0, pathSlash + 1);
+  const fileBase = filePath.slice(pathSlash + 1);
 
   const handleToggleReviewed = useCallback(
     (e) => {
@@ -715,6 +752,19 @@ function DiffViewer({
       return next;
     });
   }, []);
+
+  // A line's comments fold into its gutter count once its form closes; keep
+  // the line open after posting or saving so the comment is seen landing
+  const lineFormKey = activeLineKey || editingLineKey;
+  const handleSubmitLineComment = useCallback(
+    (content, ...rest) => {
+      if (lineFormKey && content.trim()) {
+        setExpandedCommentLines((prev) => new Set(prev).add(lineFormKey));
+      }
+      onSubmitComment(content, ...rest);
+    },
+    [lineFormKey, onSubmitComment],
+  );
 
   useEffect(() => {
     if (expandedCommentLines.size === 0) return;
@@ -1097,7 +1147,7 @@ function DiffViewer({
             activeForm,
             editingComment,
             filePath,
-            onSubmitComment,
+            onSubmitComment: handleSubmitLineComment,
             onCancelForm,
             onEditComment,
             onDeleteComment,
@@ -1169,8 +1219,7 @@ function DiffViewer({
 
   return (
     <div
-      className={`diff-file${className ? ` ${className}` : ''}`}
-      style={style}
+      className={`diff-file${isReviewed ? ' is-reviewed' : ''}`}
       id={`file-${slugify(filePath)}`}
       data-file-path={filePath}
     >
@@ -1178,18 +1227,22 @@ function DiffViewer({
         className={`diff-file-header ${collapsed ? 'collapsed' : ''}`}
         onClick={toggleCollapse}
       >
-        <span className={`file-status ${file.status}`}>{file.status}</span>
+        <span className={`file-status ${file.status}`}>
+          {STATUS_LABELS[file.status] ?? file.status}
+        </span>
         <MarqueeFileName title={filePath} className="file-path">
-          {filePath}
+          {fileDir && <span className="file-path-dir">{fileDir}</span>}
+          <span className="file-path-base">{fileBase}</span>
         </MarqueeFileName>
         <span className="file-stats">
           {file.additions > 0 && <span className="add">+{file.additions}</span>}
-          {file.deletions > 0 && <span className="del">-{file.deletions}</span>}
+          {file.deletions > 0 && <span className="del">−{file.deletions}</span>}
         </span>
         {canPreview && (
           <button
             className="view-mode-toggle"
             type="button"
+            data-mode={viewMode}
             onClick={handleToggleViewMode}
             disabled={editorContent !== null}
             title={editorContent !== null ? 'Finish editing first' : undefined}
@@ -1205,13 +1258,7 @@ function DiffViewer({
             >
               Preview
             </span>
-            <span
-              className="view-mode-thumb"
-              style={{
-                transform:
-                  viewMode === 'preview' ? 'translateX(100%)' : 'translateX(0)',
-              }}
-            />
+            <span className="view-mode-thumb" aria-hidden="true" />
           </button>
         )}
         <div className="file-actions">
@@ -1223,7 +1270,7 @@ function DiffViewer({
               aria-label="Copy file content"
               onClick={handleCopyFile}
             >
-              <Copy size={18} strokeWidth={1.5} />
+              <Copy size={16} strokeWidth={1.75} />
             </button>
           )}
           {viewMode === 'preview' && onSaveFile && (
@@ -1235,7 +1282,7 @@ function DiffViewer({
               onClick={handleOpenEditor}
               disabled={editorOpening}
             >
-              <Pencil size={18} strokeWidth={1.5} />
+              <Pencil size={16} strokeWidth={1.75} />
             </button>
           )}
           <button
@@ -1248,7 +1295,7 @@ function DiffViewer({
               onAddComment(filePath, 0, 'file');
             }}
           >
-            <MessageSquarePlus size={18} strokeWidth={1.5} />
+            <MessageSquarePlus size={16} strokeWidth={1.75} />
             {fileLevelComments.length > 0 && (
               <span className="file-comment-badge">
                 {fileLevelComments.length}
@@ -1262,21 +1309,17 @@ function DiffViewer({
             aria-label={isReviewed ? 'Mark as unreviewed' : 'Mark as reviewed'}
             onClick={handleToggleReviewed}
           >
-            {isReviewed ? (
-              <CheckCircle size={18} strokeWidth={1.5} />
-            ) : (
-              <Circle size={18} strokeWidth={1.5} />
-            )}
+            <ReviewedMark />
           </button>
           {onRevertFile && (
             <button
-              className="file-action-btn"
+              className="file-action-btn file-action-revert"
               type="button"
               title="Revert file"
               aria-label="Revert file"
               onClick={handleRevertFile}
             >
-              <RotateCcw size={18} strokeWidth={1.5} />
+              <RotateCcw size={16} strokeWidth={1.75} />
             </button>
           )}
           {onUnstageFile && (
@@ -1287,23 +1330,16 @@ function DiffViewer({
               aria-label="Unstage file"
               onClick={handleUnstageFile}
             >
-              <MinusCircle size={18} strokeWidth={1.5} />
+              <MinusCircle size={16} strokeWidth={1.75} />
             </button>
           )}
           <button
             className="file-action-btn file-action-collapse"
             type="button"
-            title={collapsed ? 'Expand' : 'Collapse'}
+            title={collapsed ? 'Expand file' : 'Collapse file'}
             aria-label={collapsed ? 'Expand file' : 'Collapse file'}
           >
-            <ChevronUp
-              size={18}
-              strokeWidth={1.5}
-              style={{
-                transform: collapsed ? 'rotate(180deg)' : 'none',
-                transition: 'transform 0.2s',
-              }}
-            />
+            <ChevronUp size={16} strokeWidth={1.75} />
           </button>
         </div>
       </div>
@@ -1372,7 +1408,7 @@ function DiffViewer({
                       activeForm={activeForm}
                       editingComment={editingComment}
                       onAddComment={onAddComment}
-                      onSubmitComment={onSubmitComment}
+                      onSubmitComment={handleSubmitLineComment}
                       onCancelForm={onCancelForm}
                       onEditComment={onEditComment}
                       onDeleteComment={onDeleteComment}
@@ -1400,8 +1436,11 @@ function DiffViewer({
                     <tr>
                       <td className="line-action" />
                       <td className="line-num" />
-                      <td className="line-content" colSpan={isSplit ? 4 : 1}>
-                        UNSTAGED CHANGES
+                      <td
+                        className="line-content unstaged-section-title"
+                        colSpan={isSplit ? 4 : 1}
+                      >
+                        Unstaged changes
                       </td>
                     </tr>
                   </tbody>
@@ -1446,7 +1485,7 @@ function DiffViewer({
             onCancel={handleCloseEditor}
           />
         ) : previewLoading ? (
-          <div className="preview-loading">Loading preview...</div>
+          <div className="preview-loading">Loading preview…</div>
         ) : (
           <PreviewBody
             blocks={previewBlocks}
