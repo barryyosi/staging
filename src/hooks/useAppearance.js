@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import {
   applyAppearance,
   findTheme,
@@ -57,8 +63,12 @@ export function useAppearance() {
     () => window.__stagingAppearance.forcedScheme,
   );
   const [system, setSystem] = useState(systemScheme);
+  // The committed settings, ahead of React state while a reveal is playing
   const settingsRef = useRef(settings);
   const forcedRef = useRef(forcedScheme);
+  // In VS Code the editor decides light or dark; the mode on disk belongs to
+  // the browser app and stays as it was loaded
+  const savedModeRef = useRef(settings.mode);
   const saveTimerRef = useRef(null);
   const loadedRef = useRef(false);
 
@@ -67,27 +77,43 @@ export function useAppearance() {
     scheme === 'dark' ? settings.darkTheme : settings.lightTheme;
   const activeTheme = findTheme(activeThemeId, settings.customThemes);
 
+  // The boot script painted the raw saved settings; make sure what is on
+  // screen is what React normalized them to
+  useLayoutEffect(() => {
+    applyAppearance(settingsRef.current, forcedRef.current);
+  }, []);
+
   // `origin` is where the reveal starts; pass null for an instant change
   const commit = useCallback((nextSettings, { origin, forced } = {}) => {
     const next = normalizeAppearance(nextSettings);
     const nextForced = forced === undefined ? forcedRef.current : forced;
-    const run = () => {
-      applyAppearance(next, nextForced);
-      settingsRef.current = next;
-      forcedRef.current = nextForced;
-      setSettings(next);
-      setForcedScheme(nextForced);
-    };
     const looksDifferent =
       paletteKey(settingsRef.current, forcedRef.current) !==
       paletteKey(next, nextForced);
-    if (origin && looksDifferent) withThemeReveal(run, origin);
-    else run();
+    // Recorded now, not when the reveal paints, so a change made while one
+    // plays builds on this one
+    settingsRef.current = next;
+    forcedRef.current = nextForced;
+    // Paints the newest committed state whenever it runs: a reveal cut short
+    // by a later change must not bring back the older one
+    const paint = () => {
+      applyAppearance(settingsRef.current, forcedRef.current);
+      setSettings(settingsRef.current);
+      setForcedScheme(forcedRef.current);
+    };
+    if (origin && looksDifferent) withThemeReveal(paint, origin);
+    else paint();
   }, []);
 
   const update = useCallback(
     (patch, options) => commit({ ...settingsRef.current, ...patch }, options),
     [commit],
+  );
+
+  // What goes to disk: everything, except a mode picked inside VS Code
+  const persistable = useCallback(
+    (value) => (isVSCode ? { ...value, mode: savedModeRef.current } : value),
+    [],
   );
 
   // Persist every change after the first render (debounced: sliders)
@@ -96,24 +122,25 @@ export function useAppearance() {
       loadedRef.current = true;
       return undefined;
     }
-    cacheLocally(settings);
+    const toSave = persistable(settings);
+    cacheLocally(toSave);
     clearTimeout(saveTimerRef.current);
     saveTimerRef.current = setTimeout(
-      () => saveToServer(settings),
+      () => saveToServer(toSave),
       SAVE_DELAY_MS,
     );
     return undefined;
-  }, [settings]);
+  }, [settings, persistable]);
 
   useEffect(
     () => () => {
       // Flush a pending save on unmount rather than dropping it
       if (saveTimerRef.current) {
         clearTimeout(saveTimerRef.current);
-        saveToServer(settingsRef.current);
+        saveToServer(persistable(settingsRef.current));
       }
     },
-    [],
+    [persistable],
   );
 
   // Follow the OS while in system mode
@@ -206,6 +233,27 @@ export function useAppearance() {
     [update],
   );
 
+  // Paints a custom theme that is still being edited, without committing it
+  const previewCustomTheme = useCallback((theme) => {
+    const current = settingsRef.current;
+    const others = current.customThemes.filter((t) => t.id !== theme.id);
+    applyAppearance(
+      {
+        ...current,
+        mode: theme.scheme,
+        [theme.scheme === 'dark' ? 'darkTheme' : 'lightTheme']: theme.id,
+        customThemes: [...others, theme],
+      },
+      null,
+    );
+  }, []);
+
+  // Puts the committed appearance back on screen (after a preview)
+  const restoreAppearance = useCallback(
+    () => applyAppearance(settingsRef.current, forcedRef.current),
+    [],
+  );
+
   const resetAppearance = useCallback(
     (origin) =>
       commit(
@@ -232,6 +280,8 @@ export function useAppearance() {
     selectTheme,
     saveCustomTheme,
     deleteCustomTheme,
+    previewCustomTheme,
+    restoreAppearance,
     resetAppearance,
   };
 }

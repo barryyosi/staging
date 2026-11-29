@@ -15,7 +15,6 @@ import {
   CODE_FONTS,
   THEMES,
   UI_FONTS,
-  applyAppearance,
   completeSeeds,
   newCustomId,
   originFromEvent,
@@ -28,7 +27,17 @@ const MODES = [
   { id: 'system', label: 'System', Icon: Monitor },
 ];
 
-const CLOSE_ANIMATION_MS = 180;
+// While open on a wide screen the sheet docks: the review gives up its width
+// (style.css) instead of sliding under it, so nothing focusable is hidden
+const DOCKED_CLASS = 'has-appearance-panel';
+
+// Where focus lands when the gallery comes back from the editor
+const focusTarget = {
+  newTheme: () => '.new-theme-btn',
+  edit: (id) => `.theme-card-edit[data-theme-id="${CSS.escape(id)}"]`,
+  theme: (id) => `.theme-grid input[value="${CSS.escape(id)}"]`,
+  selectedIn: (scheme) => `.theme-grid input[name="${scheme}-theme"]:checked`,
+};
 
 function ThemeGroup({ scheme, themes, selectedId, onSelect, onEdit }) {
   const groupName = `${scheme}-theme`;
@@ -73,6 +82,7 @@ function ThemeGroup({ scheme, themes, selectedId, onSelect, onEdit }) {
               <button
                 type="button"
                 className="theme-card-edit"
+                data-theme-id={theme.id}
                 onClick={() => onEdit(theme)}
                 aria-label={`Edit ${theme.name}`}
                 title={`Edit ${theme.name}`}
@@ -107,8 +117,15 @@ function FontGroup({ label, kind, fonts, value, onChange, sample }) {
                 value={font.id}
                 checked={checked}
                 onChange={() => onChange(font.id)}
+                aria-label={
+                  font.ligatures ? `${font.name}, ligatures` : font.name
+                }
               />
-              <span className="font-option-sample" {...{ [attr]: font.id }}>
+              <span
+                className="font-option-sample"
+                aria-hidden="true"
+                {...{ [attr]: font.id }}
+              >
                 {sample}
               </span>
               <span className="font-option-name" title={font.name}>
@@ -137,62 +154,92 @@ function AppearancePanel({ appearance, onClose }) {
     update,
     saveCustomTheme,
     deleteCustomTheme,
+    previewCustomTheme,
+    restoreAppearance,
     resetAppearance,
   } = appearance;
   const [closing, setClosing] = useState(false);
   const [editing, setEditing] = useState(null);
   const panelRef = useRef(null);
   const closeButtonRef = useRef(null);
-  const settingsRef = useRef(settings);
-  const forcedRef = useRef(forcedScheme);
+  // A selector for what gets focus once the editor closes
+  const editorReturnRef = useRef(null);
   const titleId = useId();
   const codeSizeId = useId();
-
-  useEffect(() => {
-    settingsRef.current = settings;
-    forcedRef.current = forcedScheme;
-  }, [settings, forcedScheme]);
 
   const requestClose = useCallback(() => {
     const reduceMotion = window.matchMedia(
       '(prefers-reduced-motion: reduce)',
     ).matches;
-    if (reduceMotion) {
-      onClose();
-      return;
-    }
-    setClosing(true);
-    setTimeout(onClose, CLOSE_ANIMATION_MS);
+    if (reduceMotion) onClose();
+    else setClosing(true);
   }, [onClose]);
 
-  // Focus moves in on open and back to the trigger on close (the sheet is
-  // not modal: the review behind it stays usable)
+  const handleAnimationEnd = (event) => {
+    if (closing && event.target === event.currentTarget) onClose();
+  };
+
+  // Focus moves in on open. On close it goes back to whatever opened the
+  // sheet (the header button when it was opened with T), but only if it went
+  // down with the sheet: the review behind it stays usable, and focus the
+  // reviewer has since moved there is left alone.
   useEffect(() => {
-    const previous = document.activeElement;
+    const opener = document.activeElement;
     requestAnimationFrame(() => closeButtonRef.current?.focus());
     return () => {
-      if (previous instanceof HTMLElement && document.contains(previous)) {
-        requestAnimationFrame(() => previous.focus());
-      }
+      requestAnimationFrame(() => {
+        const active = document.activeElement;
+        if (active && active !== document.body) return;
+        const target =
+          opener instanceof HTMLElement &&
+          opener !== document.body &&
+          opener.isConnected
+            ? opener
+            : document.querySelector('[data-appearance-trigger]');
+        target?.focus();
+      });
     };
   }, []);
 
   useEffect(() => {
+    const root = document.documentElement;
+    root.classList.add(DOCKED_CLASS);
+    return () => root.classList.remove(DOCKED_CLASS);
+  }, []);
+
+  const openEditor = (state, returnTo) => {
+    editorReturnRef.current = returnTo;
+    setEditing(state);
+  };
+
+  // Leaving the editor (Back, Cancel, Esc, Save, Delete) remounts the
+  // gallery; focus goes to the control that opened the editor, or to the
+  // card that Save or Delete selected
+  const closeEditor = useCallback((returnTo) => {
+    if (returnTo) editorReturnRef.current = returnTo;
+    setEditing(null);
+  }, []);
+
+  useEffect(() => {
+    if (editing || !editorReturnRef.current) return;
+    const target = panelRef.current?.querySelector(editorReturnRef.current);
+    editorReturnRef.current = null;
+    (target || closeButtonRef.current)?.focus();
+  }, [editing]);
+
+  // Esc belongs to the sheet only while focus is in it (elsewhere it closes
+  // a comment form or a menu): first it leaves the editor, then the sheet
+  useEffect(() => {
     function onKeyDown(event) {
       if (event.key !== 'Escape' || event.defaultPrevented) return;
-      if (editing) {
-        event.preventDefault();
-        setEditing(null);
-        return;
-      }
-      if (panelRef.current?.contains(document.activeElement)) {
-        event.preventDefault();
-        requestClose();
-      }
+      if (!panelRef.current?.contains(document.activeElement)) return;
+      event.preventDefault();
+      if (editing) closeEditor();
+      else requestClose();
     }
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
-  }, [editing, requestClose]);
+  }, [editing, closeEditor, requestClose]);
 
   const handleSelect = useCallback(
     (id, event) => {
@@ -212,44 +259,43 @@ function AppearancePanel({ appearance, onClose }) {
     const seeds = completeSeeds(
       readThemeSeeds(appearance.activeThemeId, settings.customThemes),
     );
-    setEditing({
-      isNew: true,
-      theme: {
-        id: newCustomId(),
-        name: `${base.name.replace(/ remix$/i, '')} remix`,
-        scheme: base.scheme,
-        seeds,
+    openEditor(
+      {
+        isNew: true,
+        theme: {
+          id: newCustomId(),
+          name: `${base.name.replace(/ remix$/i, '')} remix`,
+          scheme: base.scheme,
+          seeds,
+        },
       },
-    });
+      focusTarget.newTheme(),
+    );
   };
 
-  const previewDraft = useCallback((draft) => {
-    const current = settingsRef.current;
-    const others = current.customThemes.filter((t) => t.id !== draft.id);
-    applyAppearance(
-      {
-        ...current,
-        mode: draft.scheme,
-        [draft.scheme === 'dark' ? 'darkTheme' : 'lightTheme']: draft.id,
-        customThemes: [...others, draft],
-      },
-      null,
+  const editTheme = (theme) => {
+    // Every field filled, even for a theme saved before a seed existed
+    const seeds = completeSeeds(
+      readThemeSeeds(theme.id, settings.customThemes),
     );
-  }, []);
-
-  const restoreAppearance = useCallback(() => {
-    applyAppearance(settingsRef.current, forcedRef.current);
-  }, []);
+    openEditor(
+      { isNew: false, theme: { ...theme, seeds } },
+      focusTarget.edit(theme.id),
+    );
+  };
 
   const handleSaveTheme = (theme) => {
     // No reveal: the draft is already on screen
     saveCustomTheme(theme, null);
-    setEditing(null);
+    closeEditor(focusTarget.theme(theme.id));
   };
 
   const handleDeleteTheme = (id) => {
+    const scheme = settings.customThemes.find((t) => t.id === id)?.scheme;
+    // Commits at once: if it was the theme on screen, its scheme's default
+    // takes over now (the editor's restore then repaints the same thing)
     deleteCustomTheme(id, null);
-    setEditing(null);
+    closeEditor(scheme ? focusTarget.selectedIn(scheme) : null);
   };
 
   const customLight = settings.customThemes.filter((t) => t.scheme === 'light');
@@ -277,6 +323,7 @@ function AppearancePanel({ appearance, onClose }) {
       role="dialog"
       aria-modal="false"
       aria-labelledby={titleId}
+      onAnimationEnd={handleAnimationEnd}
     >
       <div className="appearance-head">
         <h2 id={titleId}>Appearance</h2>
@@ -297,11 +344,11 @@ function AppearancePanel({ appearance, onClose }) {
           key={editing.theme.id}
           theme={editing.theme}
           isNew={editing.isNew}
-          onPreview={previewDraft}
+          onPreview={previewCustomTheme}
           onRestore={restoreAppearance}
           onSave={handleSaveTheme}
           onDelete={handleDeleteTheme}
-          onBack={() => setEditing(null)}
+          onBack={() => closeEditor()}
         />
       ) : (
         <div className="appearance-body">
@@ -356,7 +403,7 @@ function AppearancePanel({ appearance, onClose }) {
               themes={lightThemes}
               selectedId={settings.lightTheme}
               onSelect={handleSelect}
-              onEdit={(theme) => setEditing({ isNew: false, theme })}
+              onEdit={editTheme}
             />
           </section>
 
@@ -369,7 +416,7 @@ function AppearancePanel({ appearance, onClose }) {
               themes={darkThemes}
               selectedId={settings.darkTheme}
               onSelect={handleSelect}
-              onEdit={(theme) => setEditing({ isNew: false, theme })}
+              onEdit={editTheme}
             />
           </section>
 
@@ -413,6 +460,7 @@ function AppearancePanel({ appearance, onClose }) {
                 step={1}
                 value={settings.codeSize}
                 onChange={(e) => update({ codeSize: Number(e.target.value) })}
+                aria-valuetext={`${settings.codeSize} pixels`}
                 style={{ '--range-progress': `${codeSizeProgress}%` }}
               />
               <output htmlFor={codeSizeId} className="range-value">

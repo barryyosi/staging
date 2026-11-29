@@ -10,17 +10,21 @@
  * element carrying `class="theme-scope" data-theme data-scheme` (the
  * appearance panel's preview cards) paints with its own theme in place.
  *
- * The ids here must match THEMES in src/utils/appearance.js; contrast for
- * every built-in palette is checked by tests/theme-contrast-verify.js.
+ * The ids here must match THEMES in src/utils/appearance.js. Every built-in
+ * palette is checked by tests/theme-contrast-verify.js: AA contrast, and
+ * enough distance between the selection, the accent and the syntax colors
+ * on one side and the added/removed colors on the other.
  */
 
-/* --- Scheme parameters: how strongly tints and shadows read --- */
-:root[data-scheme='light'],
-.theme-scope[data-scheme='light'] {
+/* --- Scheme parameters: how strongly tints and shadows read ---
+   Wrapped in :where() so a theme block can tune one for its palette */
+:root:where([data-scheme='light']),
+.theme-scope:where([data-scheme='light']) {
   color-scheme: light;
   --tint-diff: 12%;
   --tint-diff-strong: 24%;
   --tint-gutter: 17%;
+  --tint-selected: 16%;
   --c-shadow: #0f141e;
   --scrim-strength: 28%;
 
@@ -40,12 +44,13 @@
     color-mix(in srgb, var(--c-shadow) 22%, transparent);
 }
 
-:root[data-scheme='dark'],
-.theme-scope[data-scheme='dark'] {
+:root:where([data-scheme='dark']),
+.theme-scope:where([data-scheme='dark']) {
   color-scheme: dark;
   --tint-diff: 17%;
   --tint-diff-strong: 32%;
   --tint-gutter: 24%;
+  --tint-selected: 20%;
   --c-shadow: #000000;
   --scrim-strength: 55%;
 
@@ -73,7 +78,14 @@
   --bg-surface: var(--c-surface);
   --bg-surface-2: color-mix(in oklab, var(--c-text) 3%, var(--c-surface));
   --bg-hover: color-mix(in oklab, var(--c-text) 6%, var(--c-surface));
-  --bg-selected: color-mix(in oklab, var(--c-accent) 14%, var(--c-surface));
+  /* The accent over a touch of text: the text share moves the fill off the
+     lightness of the diff row tints, so a selected row never reads as an
+     added or removed one even where the hues are close */
+  --bg-selected: color-mix(
+    in oklab,
+    var(--c-accent) var(--tint-selected),
+    color-mix(in oklab, var(--c-text) 4%, var(--c-surface))
+  );
   /* Opaque: menus live inside the header, whose backdrop-filter stops theirs
      from blurring the diff, so any translucency lets code show through */
   --bg-dropdown: var(--c-surface);
@@ -105,7 +117,6 @@
   --accent-text: var(--c-accent-text);
   --on-accent: var(--c-on-accent);
   --focus-ring: var(--c-accent);
-  --focus-ring-outer: color-mix(in oklab, var(--c-accent) 34%, transparent);
   --selection: color-mix(in oklab, var(--c-accent) 28%, transparent);
 
   /* Diff */
@@ -159,9 +170,6 @@
   /* Buttons */
   --primary-bg: var(--c-accent);
   --primary-text: var(--c-on-accent);
-  --commit-bg: var(--c-text);
-  --commit-bg-hover: color-mix(in oklab, var(--c-text) 84%, var(--c-surface));
-  --commit-text: var(--c-surface);
 
   /* Feedback */
   --toast-success-bg: color-mix(in oklab, var(--c-add) 12%, var(--c-surface));
@@ -211,32 +219,32 @@
   --hljs-punctuation: var(--c-syn-punct);
 }
 
-/* --- Built-in themes: seeds only --- */
+/* --- Built-in themes: seeds (and, rarely, a scheme parameter) --- */
 /* Daylight (light) */
 [data-theme='daylight'] {
   --c-bg: #f4f5f7;
   --c-surface: #ffffff;
   --c-text: #14161b;
-  --c-muted: #4d5361;
-  --c-subtle: #636977;
+  --c-muted: #4a505d;
+  --c-subtle: #595f6c;
   --c-border: #dcdfe5;
   --c-accent: #2153e6;
   --c-accent-text: #1d4bd1;
   --c-on-accent: #ffffff;
-  --c-add: #0a7139;
+  --c-add: #066c35;
   --c-del: #b8242a;
   --c-warn: #8f5200;
   --c-info: #2a62c9;
-  --c-syn-keyword: #b0206f;
-  --c-syn-string: #0b6b57;
-  --c-syn-number: #9c4600;
+  --c-syn-keyword: #a32384;
+  --c-syn-string: #057080;
+  --c-syn-number: #975d04;
   --c-syn-comment: #636977;
   --c-syn-variable: #7a3fc0;
-  --c-syn-tag: #1a7232;
+  --c-syn-tag: #6b36c9;
   --c-syn-attr: #2153e6;
   --c-syn-builtin: #7a3fc0;
   --c-syn-title: #6b36c9;
-  --c-syn-type: #9c4600;
+  --c-syn-type: #975d04;
   --c-syn-meta: #636977;
   --c-syn-punct: #3a3f4b;
 }
@@ -246,26 +254,26 @@
   --c-bg: #f2eee5;
   --c-surface: #fbf8f2;
   --c-text: #1d1b18;
-  --c-muted: #524c45;
-  --c-subtle: #69625a;
+  --c-muted: #4f4942;
+  --c-subtle: #5f5850;
   --c-border: #ddd5c6;
-  --c-accent: #d23a1e;
-  --c-accent-text: #bf3218;
+  --c-accent: #a5009a;
+  --c-accent-text: #98188e;
   --c-on-accent: #ffffff;
-  --c-add: #0e6643;
-  --c-del: #b02238;
+  --c-add: #03663e;
+  --c-del: #ae2518;
   --c-warn: #865300;
   --c-info: #2650c2;
-  --c-syn-keyword: #b81d59;
+  --c-syn-keyword: #ae2881;
   --c-syn-string: #2554c7;
-  --c-syn-number: #a8420c;
+  --c-syn-number: #845a0f;
   --c-syn-comment: #655e55;
   --c-syn-variable: #7f37b0;
-  --c-syn-tag: #08705f;
+  --c-syn-tag: #7f37b0;
   --c-syn-attr: #2554c7;
-  --c-syn-builtin: #08705f;
-  --c-syn-title: #b81d59;
-  --c-syn-type: #a8420c;
+  --c-syn-builtin: #176d8b;
+  --c-syn-title: #ae2881;
+  --c-syn-type: #845a0f;
   --c-syn-meta: #655e55;
   --c-syn-punct: #3c3833;
 }
@@ -275,95 +283,97 @@
   --c-bg: #edf0e8;
   --c-surface: #fbfcf8;
   --c-text: #161c14;
-  --c-muted: #475142;
-  --c-subtle: #5d6957;
+  --c-muted: #444e3f;
+  --c-subtle: #545f4e;
   --c-border: #d5dccd;
   --c-accent: #7438b0;
   --c-accent-text: #6c33a6;
   --c-on-accent: #ffffff;
-  --c-add: #2a6f1b;
-  --c-del: #b22e2a;
+  --c-add: #2a6a1a;
+  --c-del: #ac2c28;
   --c-warn: #835300;
   --c-info: #2b62a0;
   --c-syn-keyword: #7438b0;
-  --c-syn-string: #93480f;
-  --c-syn-number: #a72c63;
+  --c-syn-string: #885703;
+  --c-syn-number: #9e3081;
   --c-syn-comment: #5d6957;
   --c-syn-variable: #2b62a0;
-  --c-syn-tag: #2a6f1b;
-  --c-syn-attr: #93480f;
+  --c-syn-tag: #11697a;
+  --c-syn-attr: #885703;
   --c-syn-builtin: #2b62a0;
   --c-syn-title: #7438b0;
-  --c-syn-type: #a72c63;
+  --c-syn-type: #9e3081;
   --c-syn-meta: #5d6957;
   --c-syn-punct: #30372d;
 }
 
 /* Fjord (light) */
 [data-theme='fjord'] {
-  --c-bg: #ebf0f5;
-  --c-surface: #f9fbfd;
-  --c-text: #0e1923;
-  --c-muted: #435366;
-  --c-subtle: #56677b;
-  --c-border: #d0dae4;
-  --c-accent: #0a5fc4;
-  --c-accent-text: #0a58b6;
+  --c-bg: #dce9ef;
+  --c-surface: #f0f9fd;
+  --c-text: #111f27;
+  --c-muted: #3b4d59;
+  --c-subtle: #495c68;
+  --c-border: #c4d4dc;
+  --c-accent: #035b82;
+  --c-accent-text: #035b82;
   --c-on-accent: #ffffff;
-  --c-add: #0a664c;
-  --c-del: #b2263f;
+  --c-add: #27671d;
+  --c-del: #ab1e39;
   --c-warn: #875800;
-  --c-info: #0a5fc4;
+  --c-info: #035b82;
   --c-syn-keyword: #5638bf;
-  --c-syn-string: #0b6e52;
-  --c-syn-number: #a8450f;
-  --c-syn-comment: #56677b;
-  --c-syn-variable: #933567;
-  --c-syn-tag: #0a5fc4;
+  --c-syn-string: #006e77;
+  --c-syn-number: #8c5a03;
+  --c-syn-comment: #536672;
+  --c-syn-variable: #8a3785;
+  --c-syn-tag: #5638bf;
   --c-syn-attr: #845000;
-  --c-syn-builtin: #0a5fc4;
+  --c-syn-builtin: #035b82;
   --c-syn-title: #5638bf;
-  --c-syn-type: #a8450f;
-  --c-syn-meta: #56677b;
-  --c-syn-punct: #2a3846;
+  --c-syn-type: #8c5a03;
+  --c-syn-meta: #536672;
+  --c-syn-punct: #263843;
 }
 
 /* Ink (light) */
 [data-theme='ink'] {
-  --c-bg: #ffffff;
-  --c-surface: #ffffff;
-  --c-text: #000000;
-  --c-muted: #1f1f1f;
-  --c-subtle: #3a3a3a;
-  --c-border: #767676;
-  --c-accent: #0036c2;
-  --c-accent-text: #0036c2;
+  --c-bg: #faf6ef;
+  --c-surface: #fffdfa;
+  --c-text: #0b0a08;
+  --c-muted: #23211e;
+  --c-subtle: #3d3a36;
+  --c-border: #77726b;
+  --c-accent: #3d2591;
+  --c-accent-text: #3d2591;
   --c-on-accent: #ffffff;
   --c-add: #00561f;
   --c-del: #9b000e;
   --c-warn: #673d00;
-  --c-info: #0036c2;
+  --c-info: #3d2591;
   --c-syn-keyword: #850054;
   --c-syn-string: #00487a;
-  --c-syn-number: #733000;
-  --c-syn-comment: #3a3a3a;
+  --c-syn-number: #6b4300;
+  --c-syn-comment: #3d3a36;
   --c-syn-variable: #55278a;
-  --c-syn-tag: #00561f;
+  --c-syn-tag: #55278a;
   --c-syn-attr: #003f94;
   --c-syn-builtin: #003f94;
   --c-syn-title: #55278a;
-  --c-syn-type: #733000;
-  --c-syn-meta: #3a3a3a;
+  --c-syn-type: #6b4300;
+  --c-syn-meta: #3d3a36;
   --c-syn-punct: #000000;
 }
 
 /* Classic Light (light) */
 [data-theme='classic-light'] {
+  /* The usual share of a near-black accent makes a mid-gray selected row */
+  --tint-selected: 12%;
   --c-bg: #f8f9fa;
   --c-surface: #ffffff;
   --c-text: #1a1a1a;
-  --c-muted: #5a6470;
-  --c-subtle: #636d77;
+  --c-muted: #4a545f;
+  --c-subtle: #505963;
   --c-border: #d0d7de;
   --c-accent: #111111;
   --c-accent-text: #111111;
@@ -376,12 +386,12 @@
   --c-syn-string: #0a3069;
   --c-syn-number: #0550ae;
   --c-syn-comment: #59626c;
-  --c-syn-variable: #953800;
-  --c-syn-tag: #116329;
+  --c-syn-variable: #7f4f00;
+  --c-syn-tag: #7340d0;
   --c-syn-attr: #0550ae;
   --c-syn-builtin: #0550ae;
   --c-syn-title: #7340d0;
-  --c-syn-type: #953800;
+  --c-syn-type: #7f4f00;
   --c-syn-meta: #59626c;
   --c-syn-punct: #24292f;
 }
@@ -392,7 +402,7 @@
   --c-surface: #131418;
   --c-text: #ecedf1;
   --c-muted: #a6abb5;
-  --c-subtle: #8d929d;
+  --c-subtle: #969ba6;
   --c-border: #2a2c33;
   --c-accent: #8f86ff;
   --c-accent-text: #a39cff;
@@ -401,12 +411,12 @@
   --c-del: #ff6b7a;
   --c-warn: #f2b441;
   --c-info: #6ab0ff;
-  --c-syn-keyword: #ff7ab8;
+  --c-syn-keyword: #f385d1;
   --c-syn-string: #a5e88f;
   --c-syn-number: #ffb86b;
   --c-syn-comment: #8d929d;
   --c-syn-variable: #7fd4ff;
-  --c-syn-tag: #6ee7b7;
+  --c-syn-tag: #6fdcdb;
   --c-syn-attr: #ffd27a;
   --c-syn-builtin: #7fd4ff;
   --c-syn-title: #b9a7ff;
@@ -421,25 +431,25 @@
   --c-surface: #1b1411;
   --c-text: #f6ebe3;
   --c-muted: #c8b6a8;
-  --c-subtle: #a8968a;
+  --c-subtle: #b19f93;
   --c-border: #3a2d27;
-  --c-accent: #ff8f3f;
-  --c-accent-text: #ff9d57;
+  --c-accent: #faab3f;
+  --c-accent-text: #fbb961;
   --c-on-accent: #1d0d03;
-  --c-add: #9bd672;
-  --c-del: #ff7070;
+  --c-add: #6ed889;
+  --c-del: #fc7694;
   --c-warn: #f2d062;
   --c-info: #7fbcff;
-  --c-syn-keyword: #ff7a59;
+  --c-syn-keyword: #ffa746;
   --c-syn-string: #e6c27f;
-  --c-syn-number: #f4a764;
+  --c-syn-number: #cba6e8;
   --c-syn-comment: #a8968a;
   --c-syn-variable: #ffb894;
-  --c-syn-tag: #b8d870;
+  --c-syn-tag: #8cc4f4;
   --c-syn-attr: #e6c27f;
   --c-syn-builtin: #ffa384;
   --c-syn-title: #ffd08f;
-  --c-syn-type: #f4a764;
+  --c-syn-type: #cba6e8;
   --c-syn-meta: #a8968a;
   --c-syn-punct: #dccfc4;
 }
@@ -450,21 +460,21 @@
   --c-surface: #0b1c20;
   --c-text: #e3f4f2;
   --c-muted: #9fc0bd;
-  --c-subtle: #82a6a2;
+  --c-subtle: #87aca8;
   --c-border: #1d3a3f;
-  --c-accent: #ff8270;
-  --c-accent-text: #ff917f;
+  --c-accent: #ff8f4b;
+  --c-accent-text: #fe9b61;
   --c-on-accent: #200805;
   --c-add: #5ee39b;
-  --c-del: #ff6f90;
+  --c-del: #f17dc0;
   --c-warn: #ffd166;
   --c-info: #5cc8ff;
   --c-syn-keyword: #ffa085;
-  --c-syn-string: #8ee8c8;
+  --c-syn-string: #89e7e6;
   --c-syn-number: #ffd166;
   --c-syn-comment: #82a6a2;
   --c-syn-variable: #7dd3fc;
-  --c-syn-tag: #5ee39b;
+  --c-syn-tag: #ffb8a6;
   --c-syn-attr: #c8adff;
   --c-syn-builtin: #7dd3fc;
   --c-syn-title: #ffb8a6;
@@ -485,7 +495,7 @@
   --c-accent-text: #ff6ade;
   --c-on-accent: #1e0219;
   --c-add: #4dffb5;
-  --c-del: #ff5c8a;
+  --c-del: #ff645f;
   --c-warn: #ffd84d;
   --c-info: #4dd8ff;
   --c-syn-keyword: #ff6ad5;
@@ -493,7 +503,7 @@
   --c-syn-number: #ffa06b;
   --c-syn-comment: #9e92bc;
   --c-syn-variable: #4dd8ff;
-  --c-syn-tag: #4dffb5;
+  --c-syn-tag: #ff6ad5;
   --c-syn-attr: #cc9bff;
   --c-syn-builtin: #4dd8ff;
   --c-syn-title: #cc9bff;
@@ -518,11 +528,11 @@
   --c-warn: #ffb020;
   --c-info: #6cb6ff;
   --c-syn-keyword: #ff8ad8;
-  --c-syn-string: #9cf09c;
+  --c-syn-string: #8ff4e0;
   --c-syn-number: #ffc66d;
   --c-syn-comment: #c6c6c6;
   --c-syn-variable: #7fdbff;
-  --c-syn-tag: #4dff88;
+  --c-syn-tag: #ff8ad8;
   --c-syn-attr: #ffd60a;
   --c-syn-builtin: #7fdbff;
   --c-syn-title: #d7a6ff;
@@ -537,7 +547,7 @@
   --c-surface: #161b22;
   --c-text: #f0f6fc;
   --c-muted: #b6c2cf;
-  --c-subtle: #a5b1be;
+  --c-subtle: #adb9c6;
   --c-border: #30363d;
   --c-accent: #f2f2f2;
   --c-accent-text: #f2f2f2;
@@ -550,12 +560,12 @@
   --c-syn-string: #a5d6ff;
   --c-syn-number: #79c0ff;
   --c-syn-comment: #a0a9b3;
-  --c-syn-variable: #ffa657;
-  --c-syn-tag: #7ee787;
+  --c-syn-variable: #f1b557;
+  --c-syn-tag: #d2a8ff;
   --c-syn-attr: #79c0ff;
   --c-syn-builtin: #79c0ff;
   --c-syn-title: #d2a8ff;
-  --c-syn-type: #ffa657;
+  --c-syn-type: #f1b557;
   --c-syn-meta: #a0a9b3;
   --c-syn-punct: #e6edf3;
 }

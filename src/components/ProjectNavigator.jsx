@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback, useMemo, memo } from 'react';
+import { useState, useRef, useCallback, useMemo, memo } from 'react';
 import {
   Check,
   GitBranch,
@@ -7,12 +7,18 @@ import {
   ChevronDown,
   ExternalLink,
 } from 'lucide-react';
+import { useMenuKeyboard } from '../hooks/useMenuKeyboard';
 
 const PROJECT_DROPDOWN_ID = 'project-dropdown';
 const WORKTREE_DROPDOWN_ID = 'worktree-dropdown';
 const COMPARE_DROPDOWN_ID = 'compare-dropdown';
 // Above this many branches the compare dropdown gets a filter box.
 const COMPARE_FILTER_THRESHOLD = 8;
+// A project name this short never gives way, however narrow the bar
+const SHORT_PROJECT_NAME = 6;
+// How much of the branch name stays when the bar runs short (all of a
+// shorter name); the header can take it down to six as a last resort
+const BRANCH_FLOOR = 10;
 
 // Leading column shared by every row, so labels line up whether or not the
 // row is the current one
@@ -24,23 +30,44 @@ function MenuCheck({ checked }) {
   );
 }
 
-function ProjectDropdown({ id, projects, currentPath, onSelect, onClose }) {
+// Projects and worktrees: pick one, the current one checked
+function SwitchDropdown({ id, label, triggerRef, options, onSelect, onClose }) {
+  const ref = useRef(null);
+  const { onKeyDown, close } = useMenuKeyboard({
+    menuRef: ref,
+    triggerRef,
+    onClose,
+  });
+
   return (
-    <div id={id} className="nav-dropdown" role="menu" aria-label="Project list">
-      {projects.map((project) => (
+    <div
+      ref={ref}
+      id={id}
+      className="nav-dropdown"
+      role="menu"
+      aria-label={label}
+      onKeyDown={onKeyDown}
+    >
+      {options.map((option) => (
         <button
-          key={project.path}
-          className={`nav-dropdown-item${project.path === currentPath ? ' active' : ''}`}
-          role="menuitem"
+          key={option.path}
+          className={`nav-dropdown-item${option.current ? ' active' : ''}`}
+          role="menuitemradio"
+          aria-checked={option.current}
+          tabIndex={-1}
           onClick={() => {
-            onSelect(project.path);
-            onClose();
+            close(true);
+            onSelect(option.path);
           }}
           type="button"
         >
-          <MenuCheck checked={project.path === currentPath} />
-          <span className="nav-dropdown-item-name">{project.name}</span>
-          {project.hasStagedChanges && (
+          <MenuCheck checked={option.current} />
+          <span
+            className={`nav-dropdown-item-name${option.isRef ? ' nav-ref' : ''}`}
+          >
+            {option.name}
+          </span>
+          {option.hasStagedChanges && (
             <span
               className="nav-dropdown-dot"
               title="Has staged changes"
@@ -48,33 +75,6 @@ function ProjectDropdown({ id, projects, currentPath, onSelect, onClose }) {
               role="img"
             />
           )}
-        </button>
-      ))}
-    </div>
-  );
-}
-
-function WorktreeDropdown({ id, worktrees, onSelect, onClose }) {
-  return (
-    <div
-      id={id}
-      className="nav-dropdown"
-      role="menu"
-      aria-label="Worktree list"
-    >
-      {worktrees.map((wt) => (
-        <button
-          key={wt.path}
-          className={`nav-dropdown-item${wt.isCurrent ? ' active' : ''}`}
-          role="menuitem"
-          onClick={() => {
-            onSelect(wt.path);
-            onClose();
-          }}
-          type="button"
-        >
-          <MenuCheck checked={wt.isCurrent} />
-          <span className="nav-dropdown-item-name nav-ref">{wt.branch}</span>
         </button>
       ))}
     </div>
@@ -125,8 +125,20 @@ function compareGroupLabel(group, pullRequest) {
   }[group];
 }
 
+// Consecutive entries of one group, for the role="group" wrappers
+function groupEntries(entries) {
+  const groups = [];
+  for (const entry of entries) {
+    const last = groups[groups.length - 1];
+    if (last?.group === entry.group) last.entries.push(entry);
+    else groups.push({ group: entry.group, entries: [entry] });
+  }
+  return groups;
+}
+
 function CompareDropdown({
   id,
+  triggerRef,
   branches,
   currentBranch,
   defaultBase,
@@ -136,7 +148,14 @@ function CompareDropdown({
   onClose,
 }) {
   const [filter, setFilter] = useState('');
+  const popupRef = useRef(null);
   const inputRef = useRef(null);
+  const { onKeyDown, close } = useMenuKeyboard({
+    menuRef: popupRef,
+    triggerRef,
+    onClose,
+    filterRef: inputRef,
+  });
 
   const entries = useMemo(
     () =>
@@ -149,24 +168,27 @@ function CompareDropdown({
     if (!query) return entries;
     return entries.filter((entry) => entry.name.toLowerCase().includes(query));
   }, [entries, filter]);
-
-  useEffect(() => {
-    if (showFilter) inputRef.current?.focus();
-  }, [showFilter]);
+  const unfetchedNoteId =
+    pullRequest && !pullRequest.baseRef ? `${id}-unfetched` : undefined;
 
   const select = (base) => {
+    close(true);
     onSelect(base);
-    onClose();
   };
 
   return (
-    <div className="nav-dropdown nav-dropdown-compare">
+    <div
+      ref={popupRef}
+      className="nav-dropdown nav-dropdown-compare"
+      onKeyDown={onKeyDown}
+    >
       {showFilter && (
         <div className="nav-dropdown-filter">
           <input
             ref={inputRef}
             type="text"
             aria-label="Filter branches"
+            aria-controls={id}
             placeholder="Filter branches…"
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
@@ -184,11 +206,13 @@ function CompareDropdown({
         className="nav-dropdown-scroll"
         role="menu"
         aria-label="Compare against"
+        aria-describedby={unfetchedNoteId}
       >
         <button
           className={`nav-dropdown-item${compareBase ? '' : ' active'}`}
           role="menuitemradio"
           aria-checked={!compareBase}
+          tabIndex={-1}
           onClick={() => select(null)}
           type="button"
         >
@@ -196,41 +220,51 @@ function CompareDropdown({
           <span className="nav-dropdown-item-name">Staged changes</span>
           <span className="nav-dropdown-item-hint nav-ref">HEAD</span>
         </button>
-        {visible.map((entry, index) => {
-          const heading =
-            index === 0 || visible[index - 1].group !== entry.group
-              ? compareGroupLabel(entry.group, pullRequest)
-              : null;
-          const active = entry.name === compareBase;
+        {groupEntries(visible).map(({ group, entries: groupItems }) => {
+          const heading = compareGroupLabel(group, pullRequest);
           return (
-            <div key={entry.name}>
-              {heading && (
-                <div className="nav-dropdown-group-label">{heading}</div>
-              )}
-              <button
-                className={`nav-dropdown-item${active ? ' active' : ''}`}
-                role="menuitemradio"
-                aria-checked={active}
-                onClick={() => select(entry.name)}
-                type="button"
-                title={entry.title || entry.name}
-              >
-                <MenuCheck checked={active} />
-                <span className="nav-dropdown-item-name nav-ref">
-                  {entry.name}
-                </span>
-                {entry.hint && (
-                  <span className="nav-dropdown-item-hint">{entry.hint}</span>
-                )}
-              </button>
+            <div
+              key={group}
+              className="nav-dropdown-group"
+              role="group"
+              aria-label={heading}
+            >
+              <div className="nav-dropdown-group-label" aria-hidden="true">
+                {heading}
+              </div>
+              {groupItems.map((entry) => {
+                const active = entry.name === compareBase;
+                return (
+                  <button
+                    key={entry.name}
+                    className={`nav-dropdown-item${active ? ' active' : ''}`}
+                    role="menuitemradio"
+                    aria-checked={active}
+                    tabIndex={-1}
+                    onClick={() => select(entry.name)}
+                    type="button"
+                    title={entry.title || entry.name}
+                  >
+                    <MenuCheck checked={active} />
+                    <span className="nav-dropdown-item-name nav-ref">
+                      {entry.name}
+                    </span>
+                    {entry.hint && (
+                      <span className="nav-dropdown-item-hint">
+                        {entry.hint}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
             </div>
           );
         })}
         {visible.length === 0 && (
           <div className="nav-dropdown-empty">No matching branches</div>
         )}
-        {pullRequest && !pullRequest.baseRef && (
-          <div className="nav-dropdown-empty">
+        {unfetchedNoteId && (
+          <div className="nav-dropdown-empty" id={unfetchedNoteId}>
             {capitalize(pullRequest.requestNoun)} #{pullRequest.number} targets{' '}
             {pullRequest.targetBranch}, which is not fetched locally. Run{' '}
             <code>git fetch</code> and reopen this menu.
@@ -240,11 +274,12 @@ function CompareDropdown({
           <a
             className="nav-dropdown-item nav-dropdown-link"
             role="menuitem"
+            tabIndex={-1}
             href={pullRequest.url}
             target="_blank"
             rel="noreferrer"
             title={pullRequest.title}
-            onClick={onClose}
+            onClick={() => close(true)}
           >
             <span className="nav-dropdown-lead" aria-hidden="true">
               <GitPullRequestArrow size={14} strokeWidth={1.5} />
@@ -256,11 +291,52 @@ function CompareDropdown({
               size={12}
               strokeWidth={1.5}
               className="nav-dropdown-external"
+              aria-hidden="true"
             />
           </a>
         )}
       </div>
     </div>
+  );
+}
+
+// A breadcrumb segment: a menu button when there is a choice to make, plain
+// text when there is not
+function NavSegment({
+  menuId,
+  open,
+  onToggle,
+  buttonRef,
+  className = '',
+  title,
+  children,
+}) {
+  if (!onToggle) {
+    return (
+      <span className={`nav-segment nav-segment-static ${className}`}>
+        {children}
+      </span>
+    );
+  }
+  return (
+    <button
+      ref={buttonRef}
+      className={`nav-segment ${className}`}
+      aria-haspopup="menu"
+      aria-expanded={open}
+      aria-controls={open ? menuId : undefined}
+      title={title}
+      onClick={onToggle}
+      type="button"
+    >
+      {children}
+      <ChevronDown
+        size={14}
+        strokeWidth={1.5}
+        className="nav-caret"
+        aria-hidden="true"
+      />
+    </button>
   );
 }
 
@@ -278,59 +354,14 @@ function ProjectNavigator({
   pullRequest,
   onRefreshPullRequest,
 }) {
-  const [showProjectDD, setShowProjectDD] = useState(false);
-  const [showWorktreeDD, setShowWorktreeDD] = useState(false);
-  const [showCompareDD, setShowCompareDD] = useState(false);
-  const projectRef = useRef(null);
-  const worktreeRef = useRef(null);
-  const compareRef = useRef(null);
+  // The open dropdown: 'project', 'worktree', 'compare' or null
+  const [openMenu, setOpenMenu] = useState(null);
   const projectButtonRef = useRef(null);
   const worktreeButtonRef = useRef(null);
   const compareButtonRef = useRef(null);
-  const lastOpenedDropdownRef = useRef(null);
-
-  const closeAll = useCallback((restoreFocus = false) => {
-    setShowProjectDD(false);
-    setShowWorktreeDD(false);
-    setShowCompareDD(false);
-
-    if (restoreFocus) {
-      const dropdown = lastOpenedDropdownRef.current;
-      requestAnimationFrame(() => {
-        if (dropdown === 'project') {
-          projectButtonRef.current?.focus();
-        } else if (dropdown === 'worktree') {
-          worktreeButtonRef.current?.focus();
-        } else if (dropdown === 'compare') {
-          compareButtonRef.current?.focus();
-        }
-      });
-    }
-  }, []);
-
-  useEffect(() => {
-    if (!showProjectDD && !showWorktreeDD && !showCompareDD) return;
-
-    function handleClick(e) {
-      if (projectRef.current && projectRef.current.contains(e.target)) return;
-      if (worktreeRef.current && worktreeRef.current.contains(e.target)) return;
-      if (compareRef.current && compareRef.current.contains(e.target)) return;
-      closeAll(true);
-    }
-
-    function handleKeyDown(event) {
-      if (event.key === 'Escape') {
-        closeAll(true);
-      }
-    }
-
-    document.addEventListener('mousedown', handleClick);
-    document.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', handleClick);
-      document.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [showProjectDD, showWorktreeDD, showCompareDD, closeAll]);
+  const closeMenu = useCallback(() => setOpenMenu(null), []);
+  const toggleMenu = (menu) =>
+    setOpenMenu((current) => (current === menu ? null : menu));
 
   const hasMultipleProjects = projects && projects.length > 1;
   const hasMultipleWorktrees = worktrees && worktrees.length > 1;
@@ -345,47 +376,46 @@ function ProjectNavigator({
     compareBase && pullRequest && pullRequest.baseRef === compareBase,
   );
 
+  const toggleCompare = () => {
+    // Re-detect only when it can change something: the target was not
+    // fetched last time, or no request was found yet
+    if (openMenu !== 'compare' && !pullRequest?.baseRef) {
+      onRefreshPullRequest?.();
+    }
+    toggleMenu('compare');
+  };
+
   return (
-    <nav className="project-nav">
+    <nav className="project-nav" aria-label="Project">
       <h1 className="logo">staging</h1>
       <span className="nav-slash" aria-hidden="true">
         /
       </span>
 
-      <div className="nav-segment-wrap" ref={projectRef}>
-        <button
-          ref={projectButtonRef}
-          className={`nav-segment${!hasMultipleProjects ? ' nav-segment-static' : ''}`}
-          aria-haspopup={hasMultipleProjects ? 'menu' : undefined}
-          aria-expanded={hasMultipleProjects ? showProjectDD : undefined}
-          aria-controls={showProjectDD ? PROJECT_DROPDOWN_ID : undefined}
-          onClick={() => {
-            if (hasMultipleProjects) {
-              setShowWorktreeDD(false);
-              setShowCompareDD(false);
-              setShowProjectDD((v) => {
-                const next = !v;
-                if (next) lastOpenedDropdownRef.current = 'project';
-                return next;
-              });
-            }
-          }}
-          type="button"
+      <div
+        className={`nav-segment-wrap nav-segment-wrap-project${(projectName?.length || 0) > SHORT_PROJECT_NAME ? ' can-shrink' : ''}`}
+      >
+        <NavSegment
+          menuId={PROJECT_DROPDOWN_ID}
+          open={openMenu === 'project'}
+          onToggle={hasMultipleProjects ? () => toggleMenu('project') : null}
+          buttonRef={projectButtonRef}
         >
           <span className="nav-segment-label" title={projectName}>
             {projectName}
           </span>
-          {hasMultipleProjects && (
-            <ChevronDown size={14} strokeWidth={1.5} className="nav-caret" />
-          )}
-        </button>
-        {showProjectDD && hasMultipleProjects && (
-          <ProjectDropdown
+        </NavSegment>
+        {openMenu === 'project' && hasMultipleProjects && (
+          <SwitchDropdown
             id={PROJECT_DROPDOWN_ID}
-            projects={projects}
-            currentPath={gitRoot}
+            label="Projects"
+            triggerRef={projectButtonRef}
+            options={projects.map((project) => ({
+              ...project,
+              current: project.path === gitRoot,
+            }))}
             onSelect={onSwitchProject}
-            onClose={() => closeAll(true)}
+            onClose={closeMenu}
           />
         )}
       </div>
@@ -394,52 +424,54 @@ function ProjectNavigator({
         /
       </span>
 
-      <div className="nav-segment-wrap" ref={worktreeRef}>
-        <button
-          ref={worktreeButtonRef}
-          className={`nav-segment${!hasMultipleWorktrees ? ' nav-segment-static' : ''}`}
-          aria-haspopup={hasMultipleWorktrees ? 'menu' : undefined}
-          aria-expanded={hasMultipleWorktrees ? showWorktreeDD : undefined}
-          aria-controls={showWorktreeDD ? WORKTREE_DROPDOWN_ID : undefined}
-          onClick={() => {
-            if (hasMultipleWorktrees) {
-              setShowProjectDD(false);
-              setShowCompareDD(false);
-              setShowWorktreeDD((v) => {
-                const next = !v;
-                if (next) lastOpenedDropdownRef.current = 'worktree';
-                return next;
-              });
-            }
-          }}
-          type="button"
+      <div className="nav-segment-wrap nav-segment-wrap-branch">
+        <NavSegment
+          menuId={WORKTREE_DROPDOWN_ID}
+          open={openMenu === 'worktree'}
+          onToggle={hasMultipleWorktrees ? () => toggleMenu('worktree') : null}
+          buttonRef={worktreeButtonRef}
         >
-          <GitBranch size={14} strokeWidth={1.5} className="nav-segment-icon" />
-          <span className="nav-segment-label nav-ref" title={branch}>
+          <GitBranch
+            size={14}
+            strokeWidth={1.5}
+            className="nav-segment-icon"
+            aria-hidden="true"
+          />
+          <span
+            className="nav-segment-label nav-ref"
+            title={branch}
+            style={{
+              '--label-floor': `${Math.min(branch?.length || 0, BRANCH_FLOOR)}ch`,
+            }}
+          >
             {branch}
           </span>
-          {hasMultipleWorktrees && (
-            <ChevronDown size={14} strokeWidth={1.5} className="nav-caret" />
-          )}
-        </button>
-        {showWorktreeDD && hasMultipleWorktrees && (
-          <WorktreeDropdown
+        </NavSegment>
+        {openMenu === 'worktree' && hasMultipleWorktrees && (
+          <SwitchDropdown
             id={WORKTREE_DROPDOWN_ID}
-            worktrees={worktrees}
+            label="Worktrees"
+            triggerRef={worktreeButtonRef}
+            options={worktrees.map((wt) => ({
+              path: wt.path,
+              name: wt.branch,
+              isRef: true,
+              current: wt.isCurrent,
+            }))}
             onSelect={onSwitchProject}
-            onClose={() => closeAll(true)}
+            onClose={closeMenu}
           />
         )}
       </div>
 
       {canCompare && (
-        <div className="nav-segment-wrap" ref={compareRef}>
-          <button
-            ref={compareButtonRef}
-            className={`nav-segment nav-segment-compare${compareBase ? ' is-comparing' : ''}`}
-            aria-haspopup="menu"
-            aria-expanded={showCompareDD}
-            aria-controls={showCompareDD ? COMPARE_DROPDOWN_ID : undefined}
+        <div className="nav-segment-wrap nav-segment-wrap-compare">
+          <NavSegment
+            menuId={COMPARE_DROPDOWN_ID}
+            open={openMenu === 'compare'}
+            onToggle={toggleCompare}
+            buttonRef={compareButtonRef}
+            className={`nav-segment-compare${compareBase ? ' is-comparing' : ''}`}
             title={
               comparingRequest
                 ? `Reviewing ${pullRequest.requestNoun} #${pullRequest.number}${pullRequest.title ? `: ${pullRequest.title}` : ''} against ${compareBase}`
@@ -447,29 +479,18 @@ function ProjectNavigator({
                   ? `Showing changes against ${compareBase}`
                   : 'Showing staged changes. Compare against a base branch'
             }
-            onClick={() => {
-              setShowProjectDD(false);
-              setShowWorktreeDD(false);
-              const opening = !showCompareDD;
-              if (opening) {
-                lastOpenedDropdownRef.current = 'compare';
-                // Re-detect only when it can change something: the target
-                // was not fetched last time, or no request was found yet
-                if (!pullRequest?.baseRef) onRefreshPullRequest?.();
-              }
-              setShowCompareDD(opening);
-            }}
-            type="button"
           >
             <GitCompare
               size={14}
               strokeWidth={1.5}
               className="nav-segment-icon"
+              aria-hidden="true"
             />
             <span className="nav-segment-label">
               {compareBase ? (
                 <>
-                  vs <span className="nav-ref">{compareBase}</span>
+                  <span className="nav-segment-vs">vs </span>
+                  <span className="nav-ref">{compareBase}</span>
                 </>
               ) : (
                 'Staged'
@@ -478,18 +499,18 @@ function ProjectNavigator({
             {comparingRequest && (
               <span className="nav-segment-badge">#{pullRequest.number}</span>
             )}
-            <ChevronDown size={14} strokeWidth={1.5} className="nav-caret" />
-          </button>
-          {showCompareDD && (
+          </NavSegment>
+          {openMenu === 'compare' && (
             <CompareDropdown
               id={COMPARE_DROPDOWN_ID}
+              triggerRef={compareButtonRef}
               branches={branches}
               currentBranch={branch}
               defaultBase={defaultBase}
               compareBase={compareBase}
               pullRequest={pullRequest}
               onSelect={onChangeCompareBase}
-              onClose={() => closeAll(true)}
+              onClose={closeMenu}
             />
           )}
         </div>

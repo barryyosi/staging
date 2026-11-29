@@ -1,6 +1,6 @@
 import { useState, useRef } from 'react';
 import { useModalAccessibility } from '../hooks/useModalAccessibility';
-import { modKey } from '../utils/platform';
+import KeyCombo from './KeyCombo';
 
 export default function CommitModal({
   actionType,
@@ -59,8 +59,7 @@ export default function CommitModal({
         />
         <div className="modal-actions">
           <span className="modal-hint" aria-hidden="true">
-            <kbd className="shortcut-key">{modKey}</kbd>
-            <kbd className="shortcut-key">↵</kbd>
+            <KeyCombo mod keys={['Enter']} />
             <span>to commit</span>
           </span>
           <button className="btn modal-dismiss" type="button" onClick={onClose}>
@@ -82,7 +81,7 @@ export default function CommitModal({
             </button>
           )}
           <button
-            className="btn btn-commit"
+            className="btn btn-primary"
             type="button"
             onClick={() => onCommit(message)}
           >

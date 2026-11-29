@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
-import { modKey } from '../utils/platform';
+import KeyCombo from './KeyCombo';
 import { isFreshComment } from '../utils/freshComment';
 import SentBadge from './SentBadge';
 
@@ -67,7 +67,7 @@ export function FileCommentForm({ initialContent, onSubmit, onCancel }) {
         <div className="comment-form-input-wrap">
           <textarea
             ref={textareaRef}
-            placeholder="Leave a file comment..."
+            placeholder="Leave a file comment…"
             rows="2"
             value={value}
             onChange={(e) => setValue(e.target.value)}
@@ -76,8 +76,7 @@ export function FileCommentForm({ initialContent, onSubmit, onCancel }) {
           />
           <div className="comment-form-actions">
             <span className="comment-form-hint">
-              <kbd>{modKey}</kbd>
-              <kbd>Enter</kbd>
+              <KeyCombo mod keys={['Enter']} />
               <span className="comment-form-hint-label">
                 to {initialContent ? 'save' : 'comment'}
               </span>

@@ -9,7 +9,10 @@ import {
 } from 'react';
 import { MinusCircle } from 'lucide-react';
 import { useAppearance } from './hooks/useAppearance';
-import { originFromEvent } from './utils/appearance';
+import {
+  isTypingTarget,
+  useAppearanceShortcuts,
+} from './hooks/useAppearanceShortcuts';
 import { useDiffLayout } from './hooks/useDiffLayout';
 import { useComments } from './hooks/useComments';
 import { useProjectStore } from './hooks/useProjectStore';
@@ -23,6 +26,7 @@ import { withResolvedLines } from './utils/anchorComments';
 import { copyToClipboard } from './utils/clipboard';
 import { fetchFileContent, writeFileContent } from './utils/fileContent';
 import { slugify } from './utils/escape';
+import { appHeaderHeight, scrollBehavior } from './utils/scroll';
 import {
   loadReviewedMarks,
   saveReviewedMarks,
@@ -621,15 +625,8 @@ export default function App() {
     let firstG = false;
 
     function handleKeyDown(e) {
-      // Ignore if typing in input/textarea/contenteditable
-      const target = e.target;
-      if (
-        target.tagName === 'INPUT' ||
-        target.tagName === 'TEXTAREA' ||
-        target.isContentEditable
-      ) {
-        return;
-      }
+      // Ignore keys typed into a field, a select or contenteditable
+      if (isTypingTarget(e.target)) return;
 
       // Ignore if modal/form is open
       if (
@@ -645,29 +642,6 @@ export default function App() {
       if (e.key === '?' && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault();
         setShowShortcutsModal(true);
-        return;
-      }
-
-      // t - Flip between the light and dark theme (reveal from the toggle)
-      if (e.key === 't' && !e.ctrlKey && !e.metaKey && !e.altKey) {
-        e.preventDefault();
-        const toggle = document.querySelector('[data-appearance-toggle]');
-        toggleScheme(
-          toggle ? originFromEvent({ currentTarget: toggle }) : null,
-        );
-        return;
-      }
-
-      // T (shift+t) - Appearance panel
-      if (
-        e.key === 'T' &&
-        e.shiftKey &&
-        !e.ctrlKey &&
-        !e.metaKey &&
-        !e.altKey
-      ) {
-        e.preventDefault();
-        setAppearanceOpen((open) => !open);
         return;
       }
 
@@ -748,7 +722,7 @@ export default function App() {
       const files = Array.from(document.querySelectorAll('.diff-file'));
       if (files.length === 0) return;
 
-      const headerHeight = 64;
+      const headerHeight = appHeaderHeight();
       const scrollY = window.scrollY;
 
       let currentIndex = -1;
@@ -771,7 +745,7 @@ export default function App() {
 
       if (targetIndex >= 0 && targetIndex < files.length) {
         files[targetIndex].scrollIntoView({
-          behavior: 'smooth',
+          behavior: scrollBehavior(),
           block: 'start',
         });
       }
@@ -782,14 +756,14 @@ export default function App() {
       if (files.length === 0) return;
 
       const target = position === 'first' ? files[0] : files[files.length - 1];
-      target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      target.scrollIntoView({ behavior: scrollBehavior(), block: 'start' });
     }
 
     function toggleCurrentFileCollapse() {
       const files = Array.from(document.querySelectorAll('.diff-file'));
       if (files.length === 0) return;
 
-      const headerHeight = 64;
+      const headerHeight = appHeaderHeight();
       const scrollY = window.scrollY;
       const viewportCenter = scrollY + window.innerHeight / 2;
 
@@ -829,13 +803,19 @@ export default function App() {
       document.removeEventListener('keydown', handleKeyDown);
       if (ggTimer) clearTimeout(ggTimer);
     };
-  }, [
-    showCommitModal,
-    showShortcutsModal,
-    activeForm,
-    editingComment,
+  }, [showCommitModal, showShortcutsModal, activeForm, editingComment]);
+
+  // t / T: theme flip and Appearance panel (shared with preview mode)
+  useAppearanceShortcuts({
     toggleScheme,
-  ]);
+    togglePanel: () => setAppearanceOpen((open) => !open),
+    enabled: !(
+      showCommitModal ||
+      showShortcutsModal ||
+      activeForm ||
+      editingComment
+    ),
+  });
 
   // `range` is { startLine, startLineType } for a comment dragged over several
   // lines; `line`/`lineType` is always the last line
@@ -1173,7 +1153,7 @@ export default function App() {
 
       if (action === 'push') {
         try {
-          showToast('Pushing changes...', 'info');
+          showToast('Pushing changes…', 'info');
           const res = await fetch('/api/push', { method: 'POST' });
           const data = await res.json();
           if (data.success) {
@@ -1515,7 +1495,7 @@ export default function App() {
           const scrollToTarget = () => {
             const node = document.getElementById(targetId);
             if (!node) return false;
-            node.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            node.scrollIntoView({ behavior: scrollBehavior(), block: 'start' });
             return true;
           };
           requestAnimationFrame(() => {
@@ -1752,7 +1732,7 @@ export default function App() {
       const scrollToTarget = () => {
         const node = document.getElementById(targetId);
         if (!node) return false;
-        node.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        node.scrollIntoView({ behavior: scrollBehavior(), block: 'start' });
         return true;
       };
 
@@ -1853,21 +1833,35 @@ export default function App() {
     return orderedLoadedFiles;
   }, [fileSummaries, fileDetailsByPath, unstagedChunksByPath]);
 
-  // Track which file is currently visible in the viewport
+  // Track which file is current: the topmost card crossing the band under
+  // the app header. Entries only report changes, so keep the set of crossing
+  // cards and choose from all of them; the last entry to fire is often a card
+  // that merely moved (one above it resized), not the one in view
   useEffect(() => {
     const diffFiles = document.querySelectorAll('.diff-file');
     if (diffFiles.length === 0) return;
 
+    const crossing = new Set();
     const observer = new IntersectionObserver(
       (entries) => {
         for (const entry of entries) {
-          if (entry.isIntersecting) {
-            const path = entry.target.dataset.filePath;
-            if (path) setActiveFilePath(path);
+          if (entry.isIntersecting) crossing.add(entry.target);
+          else crossing.delete(entry.target);
+        }
+        let topmost = null;
+        for (const card of crossing) {
+          if (
+            !topmost ||
+            card.getBoundingClientRect().top <
+              topmost.getBoundingClientRect().top
+          ) {
+            topmost = card;
           }
         }
+        const path = topmost?.dataset.filePath;
+        if (path) setActiveFilePath(path);
       },
-      { rootMargin: '-64px 0px -60% 0px', threshold: 0 },
+      { rootMargin: `-${appHeaderHeight()}px 0px -60% 0px`, threshold: 0 },
     );
 
     diffFiles.forEach((el) => observer.observe(el));
@@ -2021,8 +2015,8 @@ export default function App() {
           ) : !fileSummaries || (loadedFiles.length === 0 && isLoadingPage) ? (
             <div id="loading">
               {compareBase
-                ? `Loading changes against ${compareBase}...`
-                : 'Loading staged changes...'}
+                ? `Loading changes against ${compareBase}…`
+                : 'Loading staged changes…'}
             </div>
           ) : fileSummaries.length === 0 ? (
             <div id="loading">
@@ -2095,7 +2089,7 @@ export default function App() {
                     onClick={loadNextPage}
                     disabled={isLoadingPage}
                   >
-                    {isLoadingPage ? 'Loading...' : 'Load more files'}
+                    {isLoadingPage ? 'Loading…' : 'Load more files'}
                   </button>
                 )}
               </div>

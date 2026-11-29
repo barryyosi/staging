@@ -12,9 +12,11 @@ import {
   THEMES,
   auditSeeds,
   completeSeeds,
+  readSchemeTints,
   readThemeSeeds,
 } from '../utils/appearance';
 import { normalizeHex } from '../utils/color';
+import { isTypingTarget } from '../hooks/useAppearanceShortcuts';
 
 function ColorField({ field, value, onChange }) {
   const id = useId();
@@ -84,10 +86,38 @@ function ThemeEditor({
   const baseSelectId = useId();
   const nameRef = useRef(null);
   const savedRef = useRef(false);
+  const lastFocusRef = useRef(null);
+  const dirty = JSON.stringify(draft) !== JSON.stringify(theme);
+  const dirtyRef = useRef(dirty);
+
+  useEffect(() => {
+    dirtyRef.current = dirty;
+  }, [dirty]);
 
   useEffect(() => {
     nameRef.current?.focus();
     nameRef.current?.select();
+  }, []);
+
+  // The draft owns the screen while it is edited, so the global t / T must
+  // not repaint over it. Taken in the capture phase, before the global
+  // handler (which skips a key that is already handled): t does nothing
+  // here, and T with unsaved changes brings focus back to the editor rather
+  // than closing the sheet and losing them.
+  useEffect(() => {
+    function onKeyDown(event) {
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      if (isTypingTarget(event.target)) return;
+      if (event.key === 't') {
+        event.preventDefault();
+      } else if (event.key === 'T' && event.shiftKey && dirtyRef.current) {
+        event.preventDefault();
+        const last = lastFocusRef.current;
+        (last?.isConnected ? last : nameRef.current)?.focus();
+      }
+    }
+    document.addEventListener('keydown', onKeyDown, true);
+    return () => document.removeEventListener('keydown', onKeyDown, true);
   }, []);
 
   useEffect(() => {
@@ -103,7 +133,7 @@ function ThemeEditor({
   );
 
   const checks = useMemo(
-    () => auditSeeds(draft.seeds, draft.scheme),
+    () => auditSeeds(draft.seeds, readSchemeTints(draft.scheme)),
     [draft.seeds, draft.scheme],
   );
   const failing = checks.filter((c) => !c.pass).length;
@@ -131,7 +161,12 @@ function ThemeEditor({
   };
 
   return (
-    <div className="theme-editor">
+    <div
+      className="theme-editor"
+      onFocus={(event) => {
+        lastFocusRef.current = event.target;
+      }}
+    >
       <div className="appearance-subhead">
         <button
           type="button"

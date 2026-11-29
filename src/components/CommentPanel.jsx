@@ -1,9 +1,10 @@
 import { useState, useRef, useEffect, useCallback, memo } from 'react';
 import { X, Quote, StickyNote, History, Check, Plus } from 'lucide-react';
-import { modKey } from '../utils/platform';
+import KeyCombo from './KeyCombo';
 import { describeLines } from '../utils/format';
 import { slugify } from '../utils/escape';
 import { commentStatus } from '../utils/reviewStorage';
+import { scrollBehavior } from '../utils/scroll';
 
 function GeneralNoteSection({
   generalNote,
@@ -47,7 +48,7 @@ function GeneralNoteSection({
           <textarea
             ref={textareaRef}
             className="general-note-textarea"
-            placeholder="Write a general review note..."
+            placeholder="Write a general review note…"
             rows="3"
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
@@ -56,8 +57,7 @@ function GeneralNoteSection({
           />
           <div className="general-note-actions">
             <span className="comment-form-hint">
-              <kbd>{modKey}</kbd>
-              <kbd>Enter</kbd>
+              <KeyCombo mod keys={['Enter']} />
               <span className="comment-form-hint-label">to save</span>
             </span>
             <button
@@ -173,7 +173,7 @@ function CommentLocation({ comment }) {
     return (
       <span className="panel-quote-ref">
         <Quote size={12} strokeWidth={1.5} aria-hidden="true" />
-        {label.length > 50 ? label.slice(0, 50) + '...' : label}
+        {label.length > 50 ? label.slice(0, 50) + '…' : label}
       </span>
     );
   }
@@ -254,14 +254,15 @@ function CommentPanel({
       const el = document.querySelector(
         `.file-comment-row[data-comment-id="${comment.id}"]`,
       );
-      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      if (el)
+        el.scrollIntoView({ behavior: scrollBehavior(), block: 'center' });
       return;
     } else if (comment.lineType === 'preview') {
       const mark = document.querySelector(
         `mark.preview-highlight[data-comment-id="${comment.id}"]`,
       );
       if (mark) {
-        mark.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        mark.scrollIntoView({ behavior: scrollBehavior(), block: 'center' });
         return;
       }
       // Fallback: try the bubble
@@ -269,7 +270,7 @@ function CommentPanel({
         `.preview-comment-bubble[data-comment-id="${comment.id}"]`,
       );
       if (bubble) {
-        bubble.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        bubble.scrollIntoView({ behavior: scrollBehavior(), block: 'center' });
         return;
       }
       // Block comments without a highlight: scroll to the block itself.
@@ -286,20 +287,26 @@ function CommentPanel({
       const block = container?.querySelector(
         `.preview-block[data-block-index="${comment.blockIndex}"]`,
       );
-      if (block) block.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      if (block)
+        block.scrollIntoView({ behavior: scrollBehavior(), block: 'center' });
     } else {
       const row = document.querySelector(
         `.comment-row[data-comment-id="${comment.id}"]`,
       );
       if (row) {
-        row.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        row.scrollIntoView({ behavior: scrollBehavior(), block: 'center' });
         return;
       }
-      const toggle = document.querySelector(
+      // Line numbers repeat across files, so look only inside this
+      // comment's file card (matched by property, as above)
+      const card = [...document.querySelectorAll('.diff-file')].find(
+        (el) => el.dataset.filePath === comment.file,
+      );
+      const toggle = card?.querySelector(
         `.line-num[data-comment-line="${comment.line}"][data-comment-type="${comment.lineType}"] .line-num-comment-toggle`,
       );
       if (toggle instanceof HTMLButtonElement) {
-        toggle.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        toggle.scrollIntoView({ behavior: scrollBehavior(), block: 'center' });
         if (!toggle.classList.contains('is-open')) toggle.click();
       }
     }
@@ -326,7 +333,8 @@ function CommentPanel({
         onSelectFile(comment.file);
       } else {
         const node = document.getElementById(`file-${slugify(comment.file)}`);
-        if (node) node.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        if (node)
+          node.scrollIntoView({ behavior: scrollBehavior(), block: 'start' });
       }
       onSelectComment?.();
     },

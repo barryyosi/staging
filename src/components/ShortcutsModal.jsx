@@ -1,6 +1,6 @@
 import { useRef, memo } from 'react';
 import { useModalAccessibility } from '../hooks/useModalAccessibility';
-import { modKey } from '../utils/platform';
+import KeyCombo from './KeyCombo';
 
 function ShortcutsModal({ onClose }) {
   const titleId = 'shortcuts-modal-title';
@@ -35,27 +35,27 @@ function ShortcutsModal({ onClose }) {
             <div className="shortcut-row">
               <span className="shortcut-desc">Next file</span>
               <div className="shortcut-keys">
-                <kbd className="shortcut-key">j</kbd>
+                <KeyCombo keys={['j']} />
               </div>
             </div>
             <div className="shortcut-row">
               <span className="shortcut-desc">Previous file</span>
               <div className="shortcut-keys">
-                <kbd className="shortcut-key">k</kbd>
+                <KeyCombo keys={['k']} />
               </div>
             </div>
             <div className="shortcut-row">
               <span className="shortcut-desc">First file</span>
               <div className="shortcut-keys">
-                <kbd className="shortcut-key">g</kbd>
+                <KeyCombo keys={['g']} />
                 <span className="shortcut-then">then</span>
-                <kbd className="shortcut-key">g</kbd>
+                <KeyCombo keys={['g']} />
               </div>
             </div>
             <div className="shortcut-row">
               <span className="shortcut-desc">Last file</span>
               <div className="shortcut-keys">
-                <kbd className="shortcut-key">G</kbd>
+                <KeyCombo keys={['G']} />
               </div>
             </div>
           </div>
@@ -67,19 +67,19 @@ function ShortcutsModal({ onClose }) {
                 Toggle collapse current file
               </span>
               <div className="shortcut-keys">
-                <kbd className="shortcut-key">x</kbd>
+                <KeyCombo keys={['x']} />
               </div>
             </div>
             <div className="shortcut-row">
               <span className="shortcut-desc">Collapse/expand all</span>
               <div className="shortcut-keys">
-                <kbd className="shortcut-key">z</kbd>
+                <KeyCombo keys={['z']} />
               </div>
             </div>
             <div className="shortcut-row">
               <span className="shortcut-desc">Switch light / dark theme</span>
               <div className="shortcut-keys">
-                <kbd className="shortcut-key">t</kbd>
+                <KeyCombo keys={['t']} />
               </div>
             </div>
             <div className="shortcut-row">
@@ -87,13 +87,13 @@ function ShortcutsModal({ onClose }) {
                 Appearance: themes and fonts
               </span>
               <div className="shortcut-keys">
-                <kbd className="shortcut-key">T</kbd>
+                <KeyCombo keys={['T']} />
               </div>
             </div>
             <div className="shortcut-row">
               <span className="shortcut-desc">Show this help</span>
               <div className="shortcut-keys">
-                <kbd className="shortcut-key">?</kbd>
+                <KeyCombo keys={['?']} />
               </div>
             </div>
           </div>
@@ -103,15 +103,13 @@ function ShortcutsModal({ onClose }) {
             <div className="shortcut-row">
               <span className="shortcut-desc">Open the commit dialog</span>
               <div className="shortcut-keys">
-                <kbd className="shortcut-key">{modKey}</kbd>
-                <span className="shortcut-then">+</span>
-                <kbd className="shortcut-key">↵</kbd>
+                <KeyCombo mod keys={['Enter']} />
               </div>
             </div>
             <div className="shortcut-row">
               <span className="shortcut-desc">Close the dialog</span>
               <div className="shortcut-keys">
-                <kbd className="shortcut-key">Esc</kbd>
+                <KeyCombo keys={['Esc']} />
               </div>
             </div>
           </div>

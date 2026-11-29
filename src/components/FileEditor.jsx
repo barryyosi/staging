@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
-import { modKey } from '../utils/platform';
+import KeyCombo from './KeyCombo';
 
 // Unsaved drafts live in sessionStorage for the life of the tab, so the
 // editor being unmounted underneath the user (a diff reload, a view toggle)
@@ -126,8 +126,7 @@ export default function FileEditor({
               : 'No changes'}
         </span>
         <span className="comment-form-hint">
-          <kbd>{modKey}</kbd>
-          <kbd>Enter</kbd>
+          <KeyCombo mod keys={['Enter']} />
           <span className="comment-form-hint-label">to save</span>
         </span>
         <button

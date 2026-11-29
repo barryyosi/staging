@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { buildFileTree, filterTree } from '../utils/fileTree';
 import { fuzzyFilterFiles, highlightMatch } from '../utils/fuzzySearch';
+import { scrollBehavior } from '../utils/scroll';
 
 const VIEW_STORAGE_KEY = 'staging-file-view';
 const SHOW_UNSTAGED_STORAGE_KEY = 'staging-show-unstaged';
@@ -285,7 +286,7 @@ function FlatFileList({
     if (activeRef.current) {
       activeRef.current.scrollIntoView({
         block: 'nearest',
-        behavior: 'smooth',
+        behavior: scrollBehavior(),
       });
     }
   }, [activeFile]);
@@ -398,7 +399,7 @@ function FileTreeNode({
     if (activeRef.current && node.isFile && node.path === activeFile) {
       activeRef.current.scrollIntoView({
         block: 'nearest',
-        behavior: 'smooth',
+        behavior: scrollBehavior(),
       });
     }
   }, [activeFile, node.isFile, node.path]);

@@ -1,4 +1,13 @@
-import { memo, useState, useEffect, useRef, useCallback } from 'react';
+import {
+  memo,
+  useState,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useCallback,
+  useId,
+} from 'react';
+import { flushSync } from 'react-dom';
 import {
   HelpCircle,
   ChevronsUpDown,
@@ -16,6 +25,7 @@ import GitActionPicker from './GitActionPicker';
 import CommentPanel from './CommentPanel';
 import AppearanceButtons from './AppearanceButtons';
 import { useDismissablePopover } from '../hooks/useDismissablePopover';
+import { useMenuKeyboard, usePopupFocus } from '../hooks/useMenuKeyboard';
 import {
   CommitIcon,
   CommitAndPushIcon,
@@ -38,162 +48,259 @@ const SEND_MEDIUM_PICKER_ID = 'send-medium-picker';
 const GIT_ACTION_PICKER_ID = 'git-action-picker';
 const COMMENTS_PANEL_ID = 'comments-dropdown-panel';
 
-function NoCommentsDialog({ onSendApproval, onSendCustom, onClose }) {
+// What the header gives up as it runs out of room, least needed first; each
+// step hides one more thing (style.css keys off #header[data-shed~=step]).
+// `keep` is how much of the branch name a step yields to: the icons and the
+// wordmark go before the branch would be cut below 30 characters, the
+// labels only before it would drop below 16. The branch never goes below
+// its first ten characters, so the steps that keep 10 go only when the bar
+// would otherwise overflow: they make room for the project name, which gives
+// way last of all. Any step also goes when the bar would overflow.
+const SHED_STEPS = [
+  { step: 'reviewed', keep: 30 }, // the word after "3 of 5"
+  { step: 'help', keep: 30 }, // still on the ? key
+  { step: 'layout', keep: 30 }, // kept while side by side: the way back
+  { step: 'collapse', keep: 30 }, // still on z
+  { step: 'snug', keep: 30 }, // tighter gaps
+  { step: 'wordmark', keep: 30 },
+  { step: 'to-agent', keep: 16 },
+  { step: 'tight', keep: 16 }, // tighter still
+  { step: 'count', keep: 16 }, // "3 of 5": the ring and its name remain
+  { step: 'staged', keep: 16 },
+  { step: 'commit-label', keep: 16 },
+  { step: 'vs', keep: 10 }, // "vs main" reads "main": the compare icon says it
+  { step: 'branch-icon', keep: 10 },
+  { step: 'theme', keep: 10 }, // still on t, and in Appearance
+  { step: 'appearance', keep: 10 }, // still on T
+  { step: 'branch-short', keep: 6 }, // the branch down to six characters
+  { step: 'squeeze', keep: 6 }, // a long project name down to a few letters
+  { step: 'compare-name', keep: 6 }, // the compare icon alone
+  { step: 'carets', keep: 6 }, // the name menus open all the same
+];
+
+// The rightmost in-flow child sticks out of its box
+const overflows = (box) =>
+  Boolean(box?.lastElementChild) &&
+  box.lastElementChild.getBoundingClientRect().right >
+    box.getBoundingClientRect().right + 0.5;
+
+// One character of the branch label's font: the width of its `ch` unit
+function charWidthOf(label) {
+  const probe = document.createElement('span');
+  probe.style.cssText = 'position:absolute;visibility:hidden;width:10ch';
+  label.appendChild(probe);
+  const width = probe.getBoundingClientRect().width / 10;
+  probe.remove();
+  return width;
+}
+
+// Takes as few steps as the header's current width and content allow.
+// Synchronous: each step is applied and measured before the next paint
+function fitHeader(header) {
+  const left = header.querySelector('.header-left');
+  const nav = header.querySelector('.project-nav');
+  const branch = header.querySelector(
+    '.nav-segment-wrap-branch .nav-segment-label',
+  );
+  const length = branch?.textContent.length || 0;
+  const charWidth = length ? charWidthOf(branch) : 0;
+  const fits = (keep) =>
+    !overflows(left) &&
+    !overflows(nav) &&
+    (!length ||
+      branch.getBoundingClientRect().width + 1 >=
+        Math.min(length, keep) * charWidth);
+
+  let count = 0;
+  const apply = () => {
+    header.dataset.shed = SHED_STEPS.slice(0, count)
+      .map(({ step }) => step)
+      .join(' ');
+  };
+  apply();
+  while (count < SHED_STEPS.length && !fits(SHED_STEPS[count].keep)) {
+    count += 1;
+    apply();
+  }
+}
+
+// Refits on every render (content may have changed) and whenever the bar
+// or its controls change size: a window resize, a font swap
+function useHeaderFit(headerRef) {
+  useLayoutEffect(() => {
+    if (headerRef.current) fitHeader(headerRef.current);
+  });
+
+  useEffect(() => {
+    const header = headerRef.current;
+    if (!header) return undefined;
+    const refit = () => fitHeader(header);
+    const observer = new ResizeObserver(refit);
+    observer.observe(header);
+    observer.observe(header.querySelector('.header-right'));
+    document.fonts?.addEventListener('loadingdone', refit);
+    return () => {
+      observer.disconnect();
+      document.fonts?.removeEventListener('loadingdone', refit);
+    };
+  }, [headerRef]);
+}
+
+function NoCommentsDialog({ triggerRef, onSend, onClose }) {
   const [mode, setMode] = useState(null); // null = choosing, 'custom' = typing
   const [customMsg, setCustomMsg] = useState('');
   const ref = useRef(null);
   const textareaRef = useRef(null);
+  const customOptionRef = useRef(null);
+  const titleId = useId();
+  const close = usePopupFocus({
+    popupRef: ref,
+    triggerRef,
+    onClose,
+    initialFocus: (popup) => popup.querySelector('.no-comments-option'),
+  });
 
   useEffect(() => {
-    function handleClickOutside(e) {
-      if (ref.current && !ref.current.contains(e.target)) onClose();
-    }
-    function handleKeyDown(e) {
-      if (e.key === 'Escape') onClose();
-    }
-    document.addEventListener('pointerdown', handleClickOutside);
-    document.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.removeEventListener('pointerdown', handleClickOutside);
-      document.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [onClose]);
-
-  useEffect(() => {
-    if (mode === 'custom' && textareaRef.current) {
-      textareaRef.current.focus();
-    }
+    if (mode === 'custom') textareaRef.current?.focus();
   }, [mode]);
 
-  if (mode === 'custom') {
-    return (
-      <div className="no-comments-dialog" ref={ref}>
-        <div className="no-comments-dialog-title">Custom message</div>
-        <textarea
-          ref={textareaRef}
-          className="no-comments-custom-input"
-          placeholder="Type your message…"
-          value={customMsg}
-          onChange={(e) => setCustomMsg(e.target.value)}
-          onKeyDown={(e) => {
-            if (
-              e.key === 'Enter' &&
-              (e.ctrlKey || e.metaKey) &&
-              customMsg.trim()
-            ) {
-              e.preventDefault();
-              onSendCustom(customMsg.trim());
-            }
-          }}
-          rows={3}
-        />
-        <div className="no-comments-dialog-actions">
-          <button
-            className="btn btn-sm"
-            onClick={() => setMode(null)}
-            type="button"
-          >
-            Back
-          </button>
-          <button
-            className="btn btn-sm btn-primary"
-            disabled={!customMsg.trim()}
-            onClick={() => onSendCustom(customMsg.trim())}
-            type="button"
-          >
-            Send
-          </button>
-        </div>
-      </div>
-    );
-  }
+  const send = (options) => {
+    close(true);
+    onSend(options);
+  };
+
+  const backToChoices = () => {
+    flushSync(() => setMode(null));
+    customOptionRef.current?.focus();
+  };
+
+  // Non-modal: tabbing away closes it rather than leaving it open behind
+  const handleBlur = (event) => {
+    const next = event.relatedTarget;
+    if (!next || ref.current?.contains(next)) return;
+    if (triggerRef.current?.contains(next)) return;
+    close(false);
+  };
+
+  const sendCustom = () => {
+    if (customMsg.trim()) send({ customMessage: customMsg.trim() });
+  };
 
   return (
-    <div className="no-comments-dialog" ref={ref}>
-      <div className="no-comments-dialog-title">No comments to send</div>
-      <div className="no-comments-dialog-subtitle">
-        What would you like to send?
-      </div>
-      <div className="no-comments-dialog-options">
-        <button
-          className="no-comments-option"
-          onClick={onSendApproval}
-          type="button"
-        >
-          <span className="no-comments-option-icon" aria-hidden="true">
-            <Check size={16} strokeWidth={1.75} />
-          </span>
-          <span className="no-comments-option-text">
-            <span className="no-comments-option-label">Approve</span>
-            <span className="no-comments-option-desc">
-              Send &ldquo;Looks good, no changes needed&rdquo;
-            </span>
-          </span>
-        </button>
-        <button
-          className="no-comments-option"
-          onClick={() => setMode('custom')}
-          type="button"
-        >
-          <span className="no-comments-option-icon" aria-hidden="true">
-            <PenLine size={16} strokeWidth={1.75} />
-          </span>
-          <span className="no-comments-option-text">
-            <span className="no-comments-option-label">Custom message</span>
-            <span className="no-comments-option-desc">
-              Write your own feedback
-            </span>
-          </span>
-        </button>
-      </div>
+    <div
+      className="no-comments-dialog"
+      ref={ref}
+      role="dialog"
+      aria-labelledby={titleId}
+      onBlur={handleBlur}
+    >
+      {mode === 'custom' ? (
+        <>
+          <div className="no-comments-dialog-title" id={titleId}>
+            Custom message
+          </div>
+          <textarea
+            ref={textareaRef}
+            className="no-comments-custom-input"
+            aria-labelledby={titleId}
+            placeholder="Type your message…"
+            value={customMsg}
+            onChange={(e) => setCustomMsg(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+                e.preventDefault();
+                sendCustom();
+              }
+            }}
+            rows={3}
+          />
+          <div className="no-comments-dialog-actions">
+            <button
+              className="btn btn-sm"
+              onClick={backToChoices}
+              type="button"
+            >
+              Back
+            </button>
+            <button
+              className="btn btn-sm btn-primary"
+              disabled={!customMsg.trim()}
+              onClick={sendCustom}
+              type="button"
+            >
+              Send
+            </button>
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="no-comments-dialog-title" id={titleId}>
+            No comments to send
+          </div>
+          <div className="no-comments-dialog-subtitle">
+            What would you like to send?
+          </div>
+          <div className="no-comments-dialog-options">
+            <button
+              className="no-comments-option"
+              onClick={() => send({ approvalMessage: true })}
+              type="button"
+            >
+              <span className="no-comments-option-icon" aria-hidden="true">
+                <Check size={16} strokeWidth={1.75} />
+              </span>
+              <span className="no-comments-option-text">
+                <span className="no-comments-option-label">Approve</span>
+                <span className="no-comments-option-desc">
+                  Send &ldquo;Looks good, no changes needed&rdquo;
+                </span>
+              </span>
+            </button>
+            <button
+              ref={customOptionRef}
+              className="no-comments-option"
+              onClick={() => setMode('custom')}
+              type="button"
+            >
+              <span className="no-comments-option-icon" aria-hidden="true">
+                <PenLine size={16} strokeWidth={1.75} />
+              </span>
+              <span className="no-comments-option-text">
+                <span className="no-comments-option-label">Custom message</span>
+                <span className="no-comments-option-desc">
+                  Write your own feedback
+                </span>
+              </span>
+            </button>
+          </div>
+        </>
+      )}
     </div>
   );
 }
 
 export function SendMediumPicker({
   id,
-  labelledBy,
+  triggerRef,
   selectedMediums,
   onToggleMedium,
   onClose,
 }) {
   const ref = useRef(null);
-
-  useEffect(() => {
-    function handleClickOutside(e) {
-      if (ref.current && !ref.current.contains(e.target)) {
-        onClose();
-      }
-    }
-
-    function handleKeyDown(e) {
-      if (e.key === 'Escape') {
-        onClose();
-      }
-    }
-
-    document.addEventListener('pointerdown', handleClickOutside);
-    document.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.removeEventListener('pointerdown', handleClickOutside);
-      document.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [onClose]);
-
+  const { onKeyDown } = useMenuKeyboard({ menuRef: ref, triggerRef, onClose });
   const titleId = `${id}-title`;
 
   return (
-    <div
-      id={id}
-      className="send-medium-picker"
-      ref={ref}
-      role="menu"
-      aria-labelledby={labelledBy || titleId}
-    >
+    <div className="send-medium-picker" ref={ref} onKeyDown={onKeyDown}>
       <div className="send-medium-title" id={titleId}>
         Send via
       </div>
-      <div className="send-medium-list">
+      <div
+        id={id}
+        className="send-medium-list"
+        role="menu"
+        aria-labelledby={titleId}
+      >
         {ALL_MEDIUMS.map((mediumId) => {
           const meta = MEDIUM_META[mediumId];
           const checked = selectedMediums.includes(mediumId);
@@ -204,7 +311,7 @@ export function SendMediumPicker({
               className={`send-medium-option${checked ? ' active' : ''}`}
               role="menuitemcheckbox"
               aria-checked={checked}
-              aria-label={`${checked ? 'Disable' : 'Enable'} ${meta.label}`}
+              tabIndex={-1}
               onClick={() => onToggleMedium(mediumId)}
             >
               <span
@@ -267,12 +374,16 @@ function Header({
   const [pickerOpen, setPickerOpen] = useState(false);
   const [gitPickerOpen, setGitPickerOpen] = useState(false);
   const [noCommentsDialogOpen, setNoCommentsDialogOpen] = useState(false);
+  const headerRef = useRef(null);
   const commentsWrapRef = useRef(null);
   const commentsButtonRef = useRef(null);
+  const sendButtonRef = useRef(null);
   const sendPickerToggleRef = useRef(null);
   const gitPickerToggleRef = useRef(null);
   const canSend =
     !committed && Array.isArray(selectedMediums) && selectedMediums.length > 0;
+
+  useHeaderFit(headerRef);
 
   const {
     isOpen: commentsOpen,
@@ -295,46 +406,28 @@ function Header({
 
   const handleMainClick = useCallback(() => {
     if (!hasReviewItems) {
-      // Close other dropdowns
+      // Nothing to send yet: the button opens the approve / custom message
+      // choice instead
       setPickerOpen(false);
       setGitPickerOpen(false);
       closeComments(false);
-      setNoCommentsDialogOpen(true);
+      setNoCommentsDialogOpen((open) => !open);
       return;
     }
     onSendComments(selectedMediums);
   }, [closeComments, hasReviewItems, onSendComments, selectedMediums]);
 
-  const closePicker = useCallback((restoreFocus = true) => {
-    setPickerOpen(false);
-    if (restoreFocus) {
-      requestAnimationFrame(() => sendPickerToggleRef.current?.focus());
-    }
-  }, []);
-
-  const closeGitPicker = useCallback((restoreFocus = true) => {
-    setGitPickerOpen(false);
-    if (restoreFocus) {
-      requestAnimationFrame(() => gitPickerToggleRef.current?.focus());
-    }
-  }, []);
-
-  const handleSendApproval = useCallback(() => {
-    setNoCommentsDialogOpen(false);
-    onSendComments(selectedMediums, { approvalMessage: true });
-  }, [onSendComments, selectedMediums]);
-
-  const handleSendCustom = useCallback(
-    (message) => {
-      setNoCommentsDialogOpen(false);
-      onSendComments(selectedMediums, { customMessage: message });
-    },
-    [onSendComments, selectedMediums],
+  const closePicker = useCallback(() => setPickerOpen(false), []);
+  const closeGitPicker = useCallback(() => setGitPickerOpen(false), []);
+  const closeNoCommentsDialog = useCallback(
+    () => setNoCommentsDialogOpen(false),
+    [],
   );
 
-  const closeNoCommentsDialog = useCallback(() => {
-    setNoCommentsDialogOpen(false);
-  }, []);
+  const handleSendWithoutComments = useCallback(
+    (options) => onSendComments(selectedMediums, options),
+    [onSendComments, selectedMediums],
+  );
 
   const handleTogglePicker = useCallback(() => {
     closeComments(false);
@@ -387,7 +480,7 @@ function Header({
   const { label: gitLabel, Icon: GitIcon } = getGitActionInfo(gitActionType);
 
   return (
-    <header id="header">
+    <header id="header" ref={headerRef}>
       <div className="header-left">
         {projectInfo ? (
           <ProjectNavigator
@@ -411,7 +504,11 @@ function Header({
         <ProgressRingWithStats files={files} reviewedFiles={reviewedFiles} />
       </div>
       <div className="header-right">
-        <div className="header-group" role="group" aria-label="View">
+        <div
+          className="header-group header-group-view"
+          role="group"
+          aria-label="View"
+        >
           <button
             className="btn-collapse-all icon-btn"
             onClick={onToggleCollapseAll}
@@ -450,7 +547,11 @@ function Header({
             )}
           </button>
         </div>
-        <div className="header-group" role="group" aria-label="Appearance">
+        <div
+          className="header-group header-group-appearance"
+          role="group"
+          aria-label="Appearance"
+        >
           <AppearanceButtons
             scheme={scheme}
             onToggleScheme={onToggleScheme}
@@ -458,17 +559,15 @@ function Header({
             appearanceOpen={appearanceOpen}
           />
         </div>
-        <div className="header-group">
-          <button
-            className="btn-shortcuts icon-btn"
-            onClick={onShowShortcuts}
-            aria-label="Show keyboard shortcuts"
-            title="Keyboard shortcuts (?)"
-            type="button"
-          >
-            <HelpCircle size={18} strokeWidth={1.6} />
-          </button>
-        </div>
+        <button
+          className="btn-shortcuts icon-btn"
+          onClick={onShowShortcuts}
+          aria-label="Show keyboard shortcuts"
+          title="Keyboard shortcuts (?)"
+          type="button"
+        >
+          <HelpCircle size={18} strokeWidth={1.6} />
+        </button>
         <div className="header-actions">
           <div className="comments-dropdown-wrap" ref={commentsWrapRef}>
             <button
@@ -524,9 +623,12 @@ function Header({
             className={`split-btn-wrap header-action-split header-action-send${pickerOpen ? ' is-open' : ''}`}
           >
             <button
+              ref={sendButtonRef}
               className={`btn btn-secondary header-action-btn split-btn-main${canSend ? ' is-ready' : ''}`}
               disabled={!canSend}
               onClick={handleMainClick}
+              aria-haspopup={hasReviewItems ? undefined : 'dialog'}
+              aria-expanded={hasReviewItems ? undefined : noCommentsDialogOpen}
               type="button"
             >
               <span className="header-action-label">
@@ -558,16 +660,16 @@ function Header({
             {pickerOpen && (
               <SendMediumPicker
                 id={SEND_MEDIUM_PICKER_ID}
-                labelledBy="send-medium-picker-trigger"
+                triggerRef={sendPickerToggleRef}
                 selectedMediums={selectedMediums}
                 onToggleMedium={handleToggleMedium}
-                onClose={() => closePicker(true)}
+                onClose={closePicker}
               />
             )}
             {noCommentsDialogOpen && (
               <NoCommentsDialog
-                onSendApproval={handleSendApproval}
-                onSendCustom={handleSendCustom}
+                triggerRef={sendButtonRef}
+                onSend={handleSendWithoutComments}
                 onClose={closeNoCommentsDialog}
               />
             )}
@@ -582,7 +684,7 @@ function Header({
               title={gitLabel}
               type="button"
             >
-              <GitIcon className="git-action-icon" />
+              <GitIcon className="git-action-icon" aria-hidden="true" />
               <span className="header-action-label">{gitLabel}</span>
             </button>
             <button
@@ -606,10 +708,10 @@ function Header({
             {gitPickerOpen && (
               <GitActionPicker
                 id={GIT_ACTION_PICKER_ID}
-                labelledBy="git-action-picker-trigger"
+                triggerRef={gitPickerToggleRef}
                 remoteUrl={projectInfo?.remoteUrl}
                 onAction={onGitAction}
-                onClose={() => closeGitPicker(true)}
+                onClose={closeGitPicker}
                 committed={committed}
               />
             )}

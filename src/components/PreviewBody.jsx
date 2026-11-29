@@ -7,7 +7,7 @@ import {
   useRef,
 } from 'react';
 import { Quote, MessageSquarePlus, Plus } from 'lucide-react';
-import { modKey } from '../utils/platform';
+import KeyCombo from './KeyCombo';
 import SentBadge from './SentBadge';
 import {
   anchorComments,
@@ -52,7 +52,7 @@ function PreviewCommentForm({
       <div className="comment-form-input-wrap">
         <textarea
           ref={textareaRef}
-          placeholder="Leave a comment..."
+          placeholder="Leave a comment…"
           rows="2"
           value={value}
           onChange={(e) => onChange(e.target.value)}
@@ -61,8 +61,7 @@ function PreviewCommentForm({
         />
         <div className="comment-form-actions">
           <span className="comment-form-hint">
-            <kbd>{modKey}</kbd>
-            <kbd>Enter</kbd>
+            <KeyCombo mod keys={['Enter']} />
             <span className="comment-form-hint-label">
               to {isEdit ? 'save' : 'comment'}
             </span>
@@ -99,7 +98,7 @@ function PreviewCommentBubble({ comment, onEdit, onDelete }) {
         <div className="comment-bubble-head">
           <span className="comment-loc" title={quote}>
             <Quote size={12} strokeWidth={1.5} />
-            {quote.length > 40 ? quote.slice(0, 40) + '...' : quote}
+            {quote.length > 40 ? quote.slice(0, 40) + '…' : quote}
             {comment.srcLine != null && (
               <span className="preview-comment-line">L{comment.srcLine}</span>
             )}

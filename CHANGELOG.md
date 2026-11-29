@@ -3,22 +3,27 @@
 ## 0.8.0 - 2026-11-29
 
 ### Features
-- Themes. An appearance panel (the palette button in the header, or `T`) offers twelve built-in themes, each shown as a live thumbnail of the review screen: Daylight, Riso, Orchard, Fjord, Ink and Classic Light; Graphite, Ember, Tidepool, Afterglow, Void and Classic Dark. Choose one light and one dark theme and a mode (light, dark or follow the system); in VS Code the extension's theme still decides light or dark. Changing theme spreads the new palette as a circle from the control you used (a cross-fade with reduced motion).
-- Make your own theme from any theme: pick its colors with the whole app as the live preview, and a readability check shows the contrast of each pair as you edit. Custom themes appear in the gallery and can be edited or deleted.
+- Themes. An appearance panel (the palette button in the header, or `T`) offers twelve built-in themes, each shown as a live thumbnail of the review screen: Daylight, Riso, Orchard, Fjord, Ink and Classic Light; Graphite, Ember, Tidepool, Afterglow, Void and Classic Dark. Choose one light and one dark theme and a mode (light, dark or follow the system); in VS Code the extension's theme still decides light or dark. Changing theme spreads the new palette as a circle from the control you used (a cross-fade with reduced motion); changes faster than the circle apply at once. On windows 1200px and wider the panel sits beside the review instead of covering it.
+- Make your own theme from any theme: pick its colors with the whole app as the live preview, and a readability check shows the contrast of each pair, measured on the tinted rows where it is drawn, as you edit. Custom themes appear in the gallery and can be edited or deleted.
 - Fonts. The interface now uses a sans-serif and only code is monospace. Pick both separately (eight interface fonts, ten code fonts, Geist and Geist Mono by default), plus the code size and ligatures.
 - Appearance settings are kept in `~/.staging-prefs.json` and served inline with the page, so they survive relaunching on a new port and the first frame is already in your theme.
-- `t` flips between your light and dark theme.
+- `t` flips between your light and dark theme and `T` opens the panel, in the review and in standalone preview.
 
 ### Changes
 - Fonts ship with the app instead of loading from Google Fonts, so staging no longer makes that request on every launch and looks the same offline.
-- Every built-in palette meets WCAG AA contrast for text, syntax colors on added and removed lines, and controls (checked by `tests/theme-contrast-verify.js`).
-- A design pass over the whole interface. Labels are in sentence case in the interface font. The header reads as one line (project, branch, "2 of 5 reviewed"), groups its view, appearance and help buttons, and makes "Send to agent" the one filled button. Every menu shares one style, and every control shows a visible focus ring from the keyboard.
-- The header drops words as the window narrows instead of scrolling sideways.
-- Diff rows, line numbers and the inline editor follow the chosen code size.
-- The comment box grows with its text and shows its shortcut. A line comment stays open after you post or save it, so you see it land.
+- Every built-in palette meets WCAG AA contrast for text (also on selected rows), syntax colors on added and removed lines, and controls, and keeps its selection, accent and syntax colors clearly apart from the added and removed colors (checked by `tests/theme-contrast-verify.js`).
+- A design pass over the whole interface. Labels are in sentence case in the interface font. The header reads as one line (project, branch, "2 of 5 reviewed"), groups its view, appearance and help buttons, and makes "Send to agent" the one filled button, as is Commit in the commit dialog. Every menu shares one style and is opaque, and every control and text field shows a solid focus ring from the keyboard.
+- As the window narrows, the header drops its least important pieces first, never scrolls sideways, and keeps the project name whole down to 640px. Anything it drops still works by its shortcut.
+- Menus work from the keyboard: arrows, Home, End and typing a letter move through items, Escape returns to the menu button. Clicking a menu's button again closes it, and clicking outside a menu leaves focus where you clicked. Header menus open above the appearance panel.
+- Inline comment cards open just below their line with a pointer up at it, so the line stays readable, and in side-by-side view over their own half. The comment you just posted or saved stays open until you move on, one at a time. After a second comment on a line, the pager shows the new one.
+- Keyboard focus is never hidden under the sticky headers, returns to where it came from when the theme editor, the panel or a menu closes, and typing in a field never triggers a shortcut.
+- Diff rows, line numbers and the inline editor follow the chosen code size. The comment box grows with its text, and shortcuts are written as keycaps (Ctrl Enter, ⌘ Enter).
+- Jumps to files and comments land at once when the system asks for reduced motion.
 - Marking the last file reviewed closes the progress ring with a check.
-- Menus are opaque, so code no longer shows through them.
 - Retrying after "Could not reach the staging server" keeps the message up and says "Retrying…".
+
+### Fixes
+- Clicking a comment in the comments panel opens it in its own file; it could open the same line number in another file.
 
 ## 0.7.0 - 2026-09-19
 

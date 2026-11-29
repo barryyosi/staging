@@ -1,4 +1,4 @@
-import { useRef, useEffect } from 'react';
+import { useRef } from 'react';
 import {
   CommitIcon,
   CommitAndPushIcon,
@@ -8,37 +8,22 @@ import {
   GitLabIcon,
   BitbucketIcon,
 } from './GitIcons';
+import { useMenuKeyboard } from '../hooks/useMenuKeyboard';
 
 export default function GitActionPicker({
   id,
-  labelledBy,
+  triggerRef,
   remoteUrl,
   onAction,
   onClose,
   committed,
 }) {
   const ref = useRef(null);
-
-  useEffect(() => {
-    function handleClickOutside(e) {
-      if (ref.current && !ref.current.contains(e.target)) {
-        onClose();
-      }
-    }
-
-    function handleKeyDown(e) {
-      if (e.key === 'Escape') {
-        onClose();
-      }
-    }
-
-    document.addEventListener('pointerdown', handleClickOutside);
-    document.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.removeEventListener('pointerdown', handleClickOutside);
-      document.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [onClose]);
+  const { onKeyDown, close } = useMenuKeyboard({
+    menuRef: ref,
+    triggerRef,
+    onClose,
+  });
 
   const titleId = `${id}-title`;
 
@@ -53,61 +38,53 @@ export default function GitActionPicker({
   else if (isGitLab) PrIcon = GitLabIcon;
   else if (isBitbucket) PrIcon = BitbucketIcon;
 
-  const handleAction = (id) => {
-    onAction(id);
-    onClose();
+  // Back on the trigger first: the action may open a dialog that takes focus
+  const handleAction = (action) => {
+    close(true);
+    onAction(action);
   };
+
+  const actions = [
+    { action: 'commit', label: 'Commit', Icon: CommitIcon, needsChanges: true },
+    {
+      action: 'commit-and-push',
+      label: 'Commit & push',
+      Icon: CommitAndPushIcon,
+      needsChanges: true,
+    },
+    { action: 'push', label: 'Push', Icon: PushIcon },
+    { action: 'pr', label: prLabel, Icon: PrIcon },
+  ];
 
   return (
     <div
-      id={id}
       className="send-medium-picker git-action-picker"
       ref={ref}
-      role="menu"
-      aria-labelledby={labelledBy || titleId}
+      onKeyDown={onKeyDown}
     >
       <div className="send-medium-title" id={titleId}>
         Git actions
       </div>
-      <div className="send-medium-list">
-        <button
-          type="button"
-          className="git-action-option"
-          role="menuitem"
-          disabled={committed}
-          onClick={() => handleAction('commit')}
-        >
-          <CommitIcon className="git-action-icon" />
-          <span>Commit</span>
-        </button>
-        <button
-          type="button"
-          className="git-action-option"
-          role="menuitem"
-          disabled={committed}
-          onClick={() => handleAction('commit-and-push')}
-        >
-          <CommitAndPushIcon className="git-action-icon" />
-          <span>Commit & push</span>
-        </button>
-        <button
-          type="button"
-          className="git-action-option"
-          role="menuitem"
-          onClick={() => handleAction('push')}
-        >
-          <PushIcon className="git-action-icon" />
-          <span>Push</span>
-        </button>
-        <button
-          type="button"
-          className="git-action-option"
-          role="menuitem"
-          onClick={() => handleAction('pr')}
-        >
-          <PrIcon className="git-action-icon" />
-          <span>{prLabel}</span>
-        </button>
+      <div
+        id={id}
+        className="send-medium-list"
+        role="menu"
+        aria-labelledby={titleId}
+      >
+        {actions.map(({ action, label, Icon, needsChanges }) => (
+          <button
+            key={action}
+            type="button"
+            className="git-action-option"
+            role="menuitem"
+            tabIndex={-1}
+            disabled={needsChanges && committed}
+            onClick={() => handleAction(action)}
+          >
+            <Icon className="git-action-icon" aria-hidden="true" />
+            <span>{label}</span>
+          </button>
+        ))}
       </div>
     </div>
   );

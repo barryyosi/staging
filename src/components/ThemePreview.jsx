@@ -1,4 +1,5 @@
 import { memo } from 'react';
+import { defaultThemeFor } from '../utils/appearance';
 
 function seedStyle(seeds) {
   if (!seeds) return undefined;
@@ -9,12 +10,13 @@ function seedStyle(seeds) {
 
 // A thumbnail of the review screen painted in one theme. It is a real
 // `.theme-scope`, so it derives every token from that theme's seeds exactly
-// as the app does: what you see here is what you get.
+// as the app does: what you see here is what you get. A custom theme's seeds
+// sit on top of its scheme's default, as they do on <html>.
 function ThemePreview({ themeId, scheme, seeds }) {
   return (
     <div
       className="theme-scope theme-preview"
-      data-theme={seeds ? 'custom' : themeId}
+      data-theme={seeds ? defaultThemeFor(scheme) : themeId}
       data-scheme={scheme}
       style={seedStyle(seeds)}
       aria-hidden="true"

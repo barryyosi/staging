@@ -28,6 +28,9 @@ Keep it concise and practical. Put deep implementation details in code comments 
 - `src/style.css`: global component styles
 - `src/themes.css`: theme seed palettes + the tokens derived from them; `src/fonts.css`: bundled font families
 - `src/utils/appearance.js`, `src/hooks/useAppearance.js`: theme/font catalogs, settings, the theme reveal; `src/public/appearance-boot.js` applies settings to `<html>` before first paint
+- `src/hooks/useAppearanceShortcuts.js`: `t`/`T` for App and PreviewApp; its `isTypingTarget` keeps every global shortcut out of fields
+- `src/hooks/useMenuKeyboard.js`: the keyboard pattern every header menu uses (arrows, Home/End, type-ahead, Esc back to the button); header shedding at narrow widths is `SHED_STEPS` in `Header.jsx`
+- `src/utils/scroll.js`: reduced-motion-aware scrolling and the sticky header height every jump must clear
 - `DESIGN.md`: the visual system (color roles, type roles, motion, states)
 
 ## Development Commands
@@ -74,7 +77,7 @@ npm run format   # prettier format
 - Comments + panel behavior: `src/hooks/useComments.js`, `src/components/CommentPanel.jsx`, `src/App.jsx`
 - Review state across sessions (persisted comments, stale comments, reviewed marks): `lib/review-state.js` + `lib/server.js` (`/api/review-state`, one JSON file per project), `src/utils/reviewStorage.js` (client + fingerprint checks), `src/hooks/useProjectStore.js` (per-project state mirrored to the server), `lib/git.js` (`parseRawDiffOutput` supplies each summary file's `fingerprint`)
 - Send-to-agent mediums: `src/components/Header.jsx`, `src/App.jsx`, `lib/server.js`, `lib/config.js`
-- Themes, fonts, appearance panel: `src/themes.css` (add a theme: a seed block here + an entry in `THEMES` in `src/utils/appearance.js`; `tests/theme-contrast-verify.js` must pass), `src/fonts.css` + `FONTS` lists, `src/components/AppearancePanel.jsx`, `src/components/ThemeEditor.jsx`, `lib/server.js` (`injectAppearance`: saved settings inlined into `index.html`, persisted under `appearance` in `~/.staging-prefs.json`)
+- Themes, fonts, appearance panel: `src/themes.css` (add a theme: a seed block here + an entry in `THEMES` in `src/utils/appearance.js` + its id in `BUILT_IN_THEMES` in `src/public/appearance-boot.js`; `tests/theme-contrast-verify.js` must pass), `src/fonts.css` + `FONTS` lists, `src/components/AppearancePanel.jsx`, `src/components/ThemeEditor.jsx`, `lib/server.js` (`injectAppearance`: saved settings inlined into `index.html`, persisted under `appearance` in `~/.staging-prefs.json`)
 
 ## Coding Conventions
 - Prefer small, focused functions.

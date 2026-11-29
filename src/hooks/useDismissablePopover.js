@@ -1,8 +1,8 @@
 import { useState, useCallback, useEffect } from 'react';
 
 // Open/close state for a non-modal popover anchored to a trigger button:
-// closes on outside pointerdown and on Escape, and returns focus to the
-// trigger when it closes. Deliberately not useModalAccessibility — that
+// closes on outside pointerdown and on Escape. Escape returns focus to the
+// trigger; an outside click leaves focus where the user clicked. Deliberately not useModalAccessibility — that
 // focus-traps, which fights textareas inside these popovers.
 export function useDismissablePopover({ wrapRef, triggerRef }) {
   const [isOpen, setIsOpen] = useState(false);
@@ -25,7 +25,7 @@ export function useDismissablePopover({ wrapRef, triggerRef }) {
 
     function handlePointerDown(event) {
       if (wrapRef.current && !wrapRef.current.contains(event.target)) {
-        close(true);
+        close(false);
       }
     }
 

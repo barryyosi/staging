@@ -8,6 +8,7 @@ import {
   Pencil,
 } from 'lucide-react';
 import { useAppearance } from './hooks/useAppearance';
+import { useAppearanceShortcuts } from './hooks/useAppearanceShortcuts';
 import AppearanceButtons from './components/AppearanceButtons';
 import AppearancePanel from './components/AppearancePanel';
 import { useComments } from './hooks/useComments';
@@ -70,6 +71,7 @@ export default function PreviewApp({ preview, config }) {
   const toastTimerRef = useRef(null);
   const commentsWrapRef = useRef(null);
   const commentsButtonRef = useRef(null);
+  const pickerToggleRef = useRef(null);
   const {
     isOpen: commentsOpen,
     close: closeComments,
@@ -77,6 +79,13 @@ export default function PreviewApp({ preview, config }) {
   } = useDismissablePopover({
     wrapRef: commentsWrapRef,
     triggerRef: commentsButtonRef,
+  });
+
+  // t / T, as advertised by the header buttons (same keys as the review)
+  useAppearanceShortcuts({
+    toggleScheme: appearance.toggleScheme,
+    togglePanel: () => setAppearanceOpen((open) => !open),
+    enabled: !(activeForm || editingComment),
   });
 
   const showToast = useCallback((message, type = 'info') => {
@@ -550,6 +559,7 @@ export default function PreviewApp({ preview, config }) {
                 )}
               </button>
               <button
+                ref={pickerToggleRef}
                 id="send-medium-picker-trigger"
                 className={`btn btn-secondary header-action-btn split-btn-caret${canSend ? ' is-ready' : ''}`}
                 disabled={!canSend}
@@ -573,7 +583,7 @@ export default function PreviewApp({ preview, config }) {
               {pickerOpen && (
                 <SendMediumPicker
                   id={SEND_MEDIUM_PICKER_ID}
-                  labelledBy="send-medium-picker-trigger"
+                  triggerRef={pickerToggleRef}
                   selectedMediums={selectedMediums}
                   onToggleMedium={handleToggleMedium}
                   onClose={() => setPickerOpen(false)}

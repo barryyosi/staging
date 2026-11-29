@@ -44,6 +44,7 @@ function AppearanceButtons({
         aria-expanded={appearanceOpen}
         title="Appearance: themes and fonts (T)"
         type="button"
+        data-appearance-trigger
       >
         <Palette size={18} strokeWidth={1.6} />
       </button>

@@ -8,6 +8,7 @@ import {
   contrastRatio,
   ensureContrast,
   isHexColor,
+  mixHex,
   normalizeHex,
   readableOn,
 } from './color.js';
@@ -36,9 +37,14 @@ export const THEMES = [
     id: 'fjord',
     name: 'Fjord',
     scheme: 'light',
-    note: 'Cool northern daylight',
+    note: 'Glacial mist, petrol accent',
   },
-  { id: 'ink', name: 'Ink', scheme: 'light', note: 'Maximum contrast' },
+  {
+    id: 'ink',
+    name: 'Ink',
+    scheme: 'light',
+    note: 'Indigo ink on ivory, maximum contrast',
+  },
   {
     id: 'classic-light',
     name: 'Classic Light',
@@ -82,7 +88,7 @@ export const THEMES = [
 export const UI_FONTS = [
   { id: 'geist', name: 'Geist' },
   { id: 'inter', name: 'Inter' },
-  { id: 'plex-sans', name: 'IBM Plex Sans' },
+  { id: 'plex-sans', name: 'IBM Plex Sans', short: 'Plex Sans' },
   { id: 'instrument', name: 'Instrument Sans', short: 'Instrument' },
   { id: 'mona', name: 'Mona Sans' },
   { id: 'onest', name: 'Onest' },
@@ -141,9 +147,7 @@ const ALL_SEED_KEYS = [
   ...DERIVED_SEEDS,
 ];
 
-const MAX_CUSTOM_THEMES = 24;
 const MAX_NAME_LENGTH = 40;
-const CUSTOM_ID = /^custom-[a-z0-9]{4,16}$/;
 
 function boot() {
   return window.__stagingAppearance;
@@ -151,6 +155,13 @@ function boot() {
 
 export function getDefaults() {
   return boot()?.DEFAULTS;
+}
+
+// The built-in theme a scheme falls back to, and that a custom theme of that
+// scheme paints on top of (so a seed it lacks still has a value)
+export function defaultThemeFor(scheme) {
+  const defaults = getDefaults();
+  return scheme === 'dark' ? defaults.darkTheme : defaults.lightTheme;
 }
 
 export function findTheme(id, customThemes = []) {
@@ -161,15 +172,20 @@ export function findTheme(id, customThemes = []) {
   );
 }
 
+// Keeps every valid seed and drops the rest; the theme still paints, on top
+// of its scheme's default (see appearance-boot.js), so a theme saved before a
+// seed existed is not thrown away. Only the plain hex the boot script accepts
+// counts, so the first paint and React agree.
 function sanitizeCustomTheme(raw) {
   if (!raw || typeof raw !== 'object') return null;
-  if (!CUSTOM_ID.test(raw.id)) return null;
+  if (typeof raw.id !== 'string' || !boot().CUSTOM_ID.test(raw.id)) {
+    return null;
+  }
   if (raw.scheme !== 'light' && raw.scheme !== 'dark') return null;
   const seeds = {};
   for (const key of ALL_SEED_KEYS) {
-    const value = normalizeHex(raw.seeds?.[key]);
-    if (!value) return null;
-    seeds[key] = value;
+    const value = raw.seeds?.[key];
+    if (isHexColor(value)) seeds[key] = value.toLowerCase();
   }
   const name =
     String(raw.name || '')
@@ -193,7 +209,7 @@ export function normalizeAppearance(raw) {
   )
     .map(sanitizeCustomTheme)
     .filter(Boolean)
-    .slice(0, MAX_CUSTOM_THEMES);
+    .slice(0, boot().MAX_CUSTOM_THEMES);
   const codeSize = Math.round(Number(input.codeSize));
   const { MIN_CODE_SIZE, MAX_CODE_SIZE } = boot();
 
@@ -240,24 +256,53 @@ export function systemScheme() {
   return boot().systemScheme();
 }
 
-// Reads a built-in theme's seeds back out of themes.css, so the editor can
-// start a custom theme from any of them without a second copy of the palette
-export function readThemeSeeds(themeId, customThemes = []) {
-  const custom = customThemes.find((t) => t.id === themeId);
-  if (custom) return { ...custom.seeds };
+// Reads CSS custom properties off a hidden `.theme-scope` painted as
+// `themeId` in `scheme`, so nothing here keeps a second copy of themes.css
+function probeTheme(themeId, scheme, read) {
   const probe = document.createElement('div');
   probe.className = 'theme-scope';
   probe.dataset.theme = themeId;
+  probe.dataset.scheme = scheme;
   probe.hidden = true;
   document.body.appendChild(probe);
-  const style = getComputedStyle(probe);
-  const seeds = {};
-  for (const key of ALL_SEED_KEYS) {
-    seeds[key] =
-      normalizeHex(style.getPropertyValue(`--c-${key}`)) || '#000000';
+  try {
+    return read(getComputedStyle(probe));
+  } finally {
+    probe.remove();
   }
-  probe.remove();
-  return seeds;
+}
+
+function builtInSeeds(themeId) {
+  const theme = THEMES.find((t) => t.id === themeId);
+  return probeTheme(themeId, theme?.scheme || 'light', (style) => {
+    const seeds = {};
+    for (const key of ALL_SEED_KEYS) {
+      seeds[key] =
+        normalizeHex(style.getPropertyValue(`--c-${key}`)) || '#000000';
+    }
+    return seeds;
+  });
+}
+
+// A theme's full set of seeds, so the editor can start a custom theme from
+// any of them. A custom theme missing a seed gets its scheme default's.
+export function readThemeSeeds(themeId, customThemes = []) {
+  const custom = customThemes.find((t) => t.id === themeId);
+  if (!custom) return builtInSeeds(themeId);
+  return { ...builtInSeeds(defaultThemeFor(custom.scheme)), ...custom.seeds };
+}
+
+// How strongly the scheme tints diff rows and their gutter (percentages, as
+// in themes.css), for checking a palette against what is actually painted
+const tintCache = {};
+export function readSchemeTints(scheme) {
+  if (!tintCache[scheme]) {
+    tintCache[scheme] = probeTheme(defaultThemeFor(scheme), scheme, (s) => ({
+      row: parseFloat(s.getPropertyValue('--tint-diff')),
+      gutter: parseFloat(s.getPropertyValue('--tint-gutter')),
+    }));
+  }
+  return tintCache[scheme];
 }
 
 // Fills in the seeds the editor derives: a text-safe accent and the color
@@ -273,26 +318,33 @@ export function completeSeeds(seeds) {
 }
 
 // The handful of pairs a custom palette most often gets wrong, with the
-// contrast each one reaches (themes.css tints diff rows by --tint-diff)
-export function auditSeeds(seeds, scheme) {
-  const tint = scheme === 'dark' ? 17 : 12;
+// contrast each one reaches. Added and removed text is measured where the
+// diff paints it, on its tinted row and gutter (`tints` from
+// readSchemeTints), as tests/theme-contrast-verify.js does for built-ins;
+// a pair with several backgrounds reports the weakest.
+export function auditSeeds(seeds, tints) {
+  const tinted = (color) => [
+    mixHex(color, tints.row, seeds.surface),
+    mixHex(color, tints.gutter, seeds.surface),
+  ];
   const pairs = [
-    { label: 'Text', fg: seeds.text, bg: seeds.surface, min: 4.5 },
-    { label: 'Muted text', fg: seeds.muted, bg: seeds.surface, min: 4.5 },
-    { label: 'Faint text', fg: seeds.subtle, bg: seeds.bg, min: 4.5 },
+    { label: 'Text', fg: seeds.text, bgs: [seeds.surface], min: 4.5 },
+    { label: 'Muted text', fg: seeds.muted, bgs: [seeds.surface], min: 4.5 },
+    { label: 'Faint text', fg: seeds.subtle, bgs: [seeds.bg], min: 4.5 },
     {
       label: 'Accent button',
       fg: seeds['on-accent'],
-      bg: seeds.accent,
+      bgs: [seeds.accent],
       min: 4.5,
     },
-    { label: 'Focus ring', fg: seeds.accent, bg: seeds.bg, min: 3 },
-    { label: 'Added', fg: seeds.add, bg: seeds.surface, min: 4.5, tint },
-    { label: 'Removed', fg: seeds.del, bg: seeds.surface, min: 4.5, tint },
+    { label: 'Focus ring', fg: seeds.accent, bgs: [seeds.bg], min: 3 },
+    { label: 'Added', fg: seeds.add, bgs: tinted(seeds.add), min: 4.5 },
+    { label: 'Removed', fg: seeds.del, bgs: tinted(seeds.del), min: 4.5 },
   ];
-  return pairs.map((pair) => {
-    const ratio = contrastRatio(pair.fg, pair.bg);
-    return { ...pair, ratio, pass: ratio >= pair.min };
+  return pairs.map(({ label, fg, bgs, min }) => {
+    const measured = bgs.map((bg) => ({ bg, ratio: contrastRatio(fg, bg) }));
+    const weakest = measured.reduce((a, b) => (b.ratio < a.ratio ? b : a));
+    return { label, fg, min, ...weakest, pass: weakest.ratio >= min };
   });
 }
 
@@ -301,16 +353,57 @@ export function newCustomId() {
   return `custom-${random}`;
 }
 
-export function isValidSeed(value) {
-  return isHexColor(value);
+// The reveal on screen, if any: { transition, animation }
+let activeReveal = null;
+let lastRevealRequest = -Infinity;
+
+function motionToken(name) {
+  return getComputedStyle(document.documentElement)
+    .getPropertyValue(name)
+    .trim();
+}
+
+// A duration token in ms; the build may have rewritten "560ms" as ".56s"
+function durationToken(name, fallback) {
+  const match = /^(\d*\.?\d+)(ms|s)$/.exec(motionToken(name));
+  if (!match) return fallback;
+  return Number(match[1]) * (match[2] === 's' ? 1000 : 1);
+}
+
+// Ends the running reveal now: its update still applies, without the
+// animation. The clip animation is cancelled before the transition is
+// skipped, because Chromium crashes the tab when a view transition is torn
+// down under a running pseudo-element animation.
+function finishActiveReveal() {
+  const reveal = activeReveal;
+  if (!reveal) return;
+  activeReveal = null;
+  reveal.animation?.cancel();
+  try {
+    reveal.transition.skipTransition();
+  } catch {
+    // Already finished
+  }
+  delete document.documentElement.dataset.themeTransition;
 }
 
 // The signature moment: the next theme spreads as a circle from wherever
 // the change was asked for (the clicked control). Reduced motion gets a
-// short cross-fade; browsers without view transitions switch instantly.
+// short cross-fade; browsers without view transitions switch instantly, and
+// so do changes that arrive faster than a reveal plays (a held arrow key, t
+// tapped repeatedly): one reveal at a time, never a stack of them.
+// `update` must paint the newest state whenever it runs, because a reveal
+// cut short still runs its update after the newer one.
 export function withThemeReveal(update, origin) {
   const root = document.documentElement;
+  const duration = durationToken('--motion-reveal', 560);
+  const now = performance.now();
+  const rapid = activeReveal !== null || now - lastRevealRequest < duration;
+  lastRevealRequest = now;
+  finishActiveReveal();
+
   const canAnimate =
+    !rapid &&
     typeof document.startViewTransition === 'function' &&
     document.visibilityState === 'visible';
   if (!canAnimate) {
@@ -323,39 +416,52 @@ export function withThemeReveal(update, origin) {
   ).matches;
   root.dataset.themeTransition = reduceMotion ? 'fade' : 'reveal';
 
-  const transition = document.startViewTransition(() => {
-    flushSync(update);
-  });
-
-  if (!reduceMotion) {
-    const x = origin?.x ?? window.innerWidth / 2;
-    const y = origin?.y ?? 0;
-    const radius = Math.hypot(
-      Math.max(x, window.innerWidth - x),
-      Math.max(y, window.innerHeight - y),
-    );
-    transition.ready
-      .then(() => {
-        root.animate(
-          {
-            clipPath: [
-              `circle(0px at ${x}px ${y}px)`,
-              `circle(${radius}px at ${x}px ${y}px)`,
-            ],
-          },
-          {
-            duration: 560,
-            easing: 'cubic-bezier(0.16, 1, 0.3, 1)',
-            pseudoElement: '::view-transition-new(root)',
-          },
-        );
-      })
-      .catch(() => {});
+  let transition;
+  try {
+    transition = document.startViewTransition(() => flushSync(update));
+  } catch {
+    delete root.dataset.themeTransition;
+    update();
+    return;
   }
+  const reveal = { transition, animation: null };
+  activeReveal = reveal;
+
+  // A throwing update skips the transition (finished settles below); the
+  // error itself should still be seen
+  transition.updateCallbackDone.catch((err) => console.error(err));
+
+  transition.ready
+    .then(() => {
+      if (reduceMotion || activeReveal !== reveal) return;
+      const x = origin?.x ?? window.innerWidth / 2;
+      const y = origin?.y ?? 0;
+      const radius = Math.hypot(
+        Math.max(x, window.innerWidth - x),
+        Math.max(y, window.innerHeight - y),
+      );
+      reveal.animation = root.animate(
+        {
+          clipPath: [
+            `circle(0px at ${x}px ${y}px)`,
+            `circle(${radius}px at ${x}px ${y}px)`,
+          ],
+        },
+        {
+          duration,
+          easing: motionToken('--ease-out') || 'ease-out',
+          pseudoElement: '::view-transition-new(root)',
+        },
+      );
+    })
+    // Rejected when the transition was skipped before it started
+    .catch(() => {});
 
   transition.finished
     .catch(() => {})
     .finally(() => {
+      if (activeReveal !== reveal) return;
+      activeReveal = null;
       delete root.dataset.themeTransition;
     });
 }
