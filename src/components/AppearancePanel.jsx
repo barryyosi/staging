@@ -111,7 +111,12 @@ function FontGroup({ label, kind, fonts, value, onChange, sample }) {
               <span className="font-option-sample" {...{ [attr]: font.id }}>
                 {sample}
               </span>
-              <span className="font-option-name">{font.name}</span>
+              <span className="font-option-name" title={font.name}>
+                {font.short || font.name}
+                {font.ligatures && (
+                  <span className="font-option-tag">ligatures</span>
+                )}
+              </span>
             </label>
           );
         })}

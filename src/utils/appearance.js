@@ -83,10 +83,10 @@ export const UI_FONTS = [
   { id: 'geist', name: 'Geist' },
   { id: 'inter', name: 'Inter' },
   { id: 'plex-sans', name: 'IBM Plex Sans' },
-  { id: 'instrument', name: 'Instrument Sans' },
+  { id: 'instrument', name: 'Instrument Sans', short: 'Instrument' },
   { id: 'mona', name: 'Mona Sans' },
   { id: 'onest', name: 'Onest' },
-  { id: 'atkinson', name: 'Atkinson Hyperlegible' },
+  { id: 'atkinson', name: 'Atkinson Hyperlegible', short: 'Atkinson' },
   { id: 'system', name: 'System' },
 ];
 
