@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.8.0 - 2026-11-29
+
+### Features
+- Themes. An appearance panel (the palette button in the header, or `T`) offers twelve built-in themes, each shown as a live thumbnail of the review screen: Daylight, Riso, Orchard, Fjord, Ink and Classic Light; Graphite, Ember, Tidepool, Afterglow, Void and Classic Dark. Choose one light and one dark theme and a mode (light, dark or follow the system); in VS Code the extension's theme still decides light or dark. Changing theme spreads the new palette as a circle from the control you used (a cross-fade with reduced motion).
+- Make your own theme from any theme: pick its colors with the whole app as the live preview, and a readability check shows the contrast of each pair as you edit. Custom themes appear in the gallery and can be edited or deleted.
+- Fonts. The interface now uses a sans-serif and only code is monospace. Pick both separately (eight interface fonts, ten code fonts, Geist and Geist Mono by default), plus the code size and ligatures.
+- Appearance settings are kept in `~/.staging-prefs.json` and served inline with the page, so they survive relaunching on a new port and the first frame is already in your theme.
+- `t` flips between your light and dark theme.
+
+### Changes
+- Fonts ship with the app instead of loading from Google Fonts, so staging no longer makes that request on every launch and looks the same offline.
+- Every built-in palette meets WCAG AA contrast for text, syntax colors on added and removed lines, and controls (checked by `tests/theme-contrast-verify.js`).
+
 ## 0.7.0 - 2026-09-19
 
 ### Features
