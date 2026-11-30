@@ -20,7 +20,7 @@
 - Side-by-side view keeps both halves the same width and fully on screen; long lines wrap inside their half, at their own indent, instead of scrolling sideways.
 - Selecting a range of lines to comment on keeps added and removed lines in their colors. The gutter `+` and the hunk actions show on hover and keyboard focus, not after a mouse click. Tabs in diffs are four columns wide, as in preview.
 - On narrow windows the file sidebar takes at most about a third of the width, and below 720px the file list sits above the diff, with its search and filters kept in view above the rows. Your sidebar width comes back when the window grows.
-- Keyboard focus is never hidden under the sticky headers, returns to where it came from when the theme editor, the panel or a menu closes, and typing in a field never triggers a shortcut. After you post, save, cancel or delete a comment, or finish editing a line, focus stays on that line (or preview block), so Tab carries on inside the file; in standalone preview too.
+- Keyboard focus is never hidden under the sticky headers, returns to where it came from when the theme editor, the panel or a menu closes, and typing in a field never triggers a shortcut. After you post, save, cancel or delete a comment, or finish editing a line, focus stays on that line (or preview block), so Tab carries on inside the file; in standalone preview too. Dismissing comments in the comments panel keeps focus in the panel, and a dialog opened from a popover hands focus back to the popover's button.
 - Diff rows, line numbers and the inline editor follow the chosen code size. The comment box grows with its text, and shortcuts are written as keycaps (Ctrl Enter, ⌘ Enter).
 - Jumps to files and comments land at once when the system asks for reduced motion.
 - Marking the last file reviewed closes the progress ring with a check.
@@ -28,7 +28,7 @@
 
 ### Fixes
 - Clicking a comment in the comments panel opens it in its own file; it could open the same line number in another file. It also expands a collapsed file and switches between Diff and Preview as needed.
-- The comments dropdown stays inside the window at narrow widths.
+- The comments dropdown, and the project, worktree and compare menus with long branch names, stay inside the window at narrow widths.
 - The line-stats popover on the progress ring no longer pulls focus back when you click elsewhere; clicking the ring again closes it.
 - In side-by-side view the hunk actions no longer cover the gutter `+`, so clicking `+` can no longer unstage a hunk.
 - Pressing Ctrl/Cmd+Enter twice when posting a comment no longer opens the commit dialog.

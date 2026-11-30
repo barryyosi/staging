@@ -157,7 +157,7 @@ function ThemeEditor({
     () => auditSeparation(draft.seeds, readSchemeTints(draft.scheme)),
     [draft.seeds, draft.scheme],
   );
-  const tooClose = apart.filter((c) => !c.pass).length;
+  const apartFailing = apart.filter((c) => !c.pass).length;
 
   const setSeed = (key, value) =>
     setDraft((prev) => ({
@@ -335,8 +335,10 @@ function ThemeEditor({
         >
           <h4 id={`${nameId}-apart`} className="appearance-label">
             Tell apart
-            <span className={`contrast-summary${tooClose ? ' is-low' : ''}`}>
-              {tooClose ? `${tooClose} too close` : 'All distinct'}
+            <span
+              className={`contrast-summary${apartFailing ? ' is-low' : ''}`}
+            >
+              {apartFailing ? `${apartFailing} to fix` : 'All distinct'}
             </span>
           </h4>
           <ul>
@@ -344,7 +346,6 @@ function ThemeEditor({
               <li
                 key={check.label}
                 className={check.pass ? 'is-pass' : 'is-low'}
-                title={`Difference ${check.distance.toFixed(1)}, at least ${check.min}`}
               >
                 <span
                   className="contrast-sample apart-sample"
@@ -352,16 +353,26 @@ function ThemeEditor({
                   aria-hidden="true"
                 />
                 <span className="contrast-name">{check.label}</span>
+                {/* Color difference (OKLab × 100); for the tint, how much of
+                    the accent the row carries */}
                 <span className="contrast-ratio">
-                  {check.pass ? 'Distinct' : 'Too close'}
+                  {check.distance.toFixed(1)}
                 </span>
                 {check.pass ? (
-                  <Check size={14} strokeWidth={2.25} aria-label="Distinct" />
+                  <Check
+                    size={14}
+                    strokeWidth={2.25}
+                    aria-label={check.kind === 'tint' ? 'Shows' : 'Distinct'}
+                  />
                 ) : (
                   <TriangleAlert
                     size={14}
                     strokeWidth={2}
-                    aria-label="Too close to tell apart"
+                    aria-label={
+                      check.kind === 'tint'
+                        ? `Too faint, needs ${check.min}`
+                        : `Too close, needs ${check.min}`
+                    }
                   />
                 )}
               </li>

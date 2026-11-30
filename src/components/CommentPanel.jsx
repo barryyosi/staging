@@ -16,6 +16,27 @@ import {
 // edited: the saved note, or the button that adds one
 const GENERAL_NOTE_ENTRY = '.general-note-card, .general-note-empty';
 
+// Dismissing takes away what had focus. Focus moves on to the item now in
+// its place (else the one before, else the general note entry) and so stays
+// in the popover, which remains open. A control still there and enabled
+// afterwards (a confirm the reader declined) keeps it.
+function dismissKeepingFocus(control, change) {
+  const list = control
+    .closest('.comments-dropdown')
+    ?.querySelector('.comment-list');
+  const items = () =>
+    list ? [...list.querySelectorAll('.panel-comment-item')] : [];
+  const index = items().indexOf(control.closest('.panel-comment-item'));
+  flushSync(change);
+  if (!list || (control.isConnected && !control.disabled)) return;
+  const left = items();
+  (
+    left[index] ??
+    left[index - 1] ??
+    list.querySelector(GENERAL_NOTE_ENTRY)
+  )?.focus();
+}
+
 function GeneralNoteSection({
   generalNote,
   generalNotePending = true,
@@ -135,8 +156,10 @@ function GeneralNoteSection({
           tabIndex={0}
           onClick={() => onToggleEdit(true)}
           onKeyDown={(e) => {
-            // The card's own keys; Enter on its dismiss button is the button's
+            // The card's own keys; Enter on its dismiss button is the button's,
+            // and Ctrl/Cmd+Enter is the commit shortcut's
             if (e.target !== e.currentTarget) return;
+            if (e.ctrlKey || e.metaKey || e.altKey) return;
             if (e.key !== 'Enter' && e.key !== ' ') return;
             e.preventDefault();
             onToggleEdit(true);
@@ -236,8 +259,10 @@ function CommentItem({ comment, onActivate, onDelete }) {
       tabIndex={0}
       onClick={() => onActivate(comment)}
       onKeyDown={(event) => {
-        // The item's own keys; Enter on its dismiss button is the button's
+        // The item's own keys; Enter on its dismiss button is the button's,
+        // and Ctrl/Cmd+Enter is the commit shortcut's
         if (event.target !== event.currentTarget) return;
+        if (event.ctrlKey || event.metaKey || event.altKey) return;
         if (event.key !== 'Enter' && event.key !== ' ') return;
         event.preventDefault();
         onActivate(comment);
@@ -250,7 +275,7 @@ function CommentItem({ comment, onActivate, onDelete }) {
         title="Dismiss comment"
         onClick={(e) => {
           e.stopPropagation();
-          onDelete(comment.id);
+          dismissKeepingFocus(e.currentTarget, () => onDelete(comment.id));
         }}
       >
         <X size={14} strokeWidth={1.5} />
@@ -359,7 +384,7 @@ function CommentPanel({
         <button
           className="panel-dismiss-all-btn"
           type="button"
-          onClick={onDismissAll}
+          onClick={(e) => dismissKeepingFocus(e.currentTarget, onDismissAll)}
           disabled={isEmpty}
         >
           Dismiss all
@@ -419,7 +444,9 @@ function CommentPanel({
               <button
                 className="panel-dismiss-all-btn"
                 type="button"
-                onClick={onClearPrevious}
+                onClick={(e) =>
+                  dismissKeepingFocus(e.currentTarget, onClearPrevious)
+                }
               >
                 Clear earlier
               </button>

@@ -501,11 +501,14 @@ body {
   line-height: 16px;
 }
 
+/* Hangs from its segment, left edges aligned; like the comments dropdown it
+   slides in (useKeepInWindow) to keep 12px from either window edge */
 .nav-dropdown {
   left: 0;
   min-width: 220px;
-  max-width: min(360px, calc(100vw - 24px));
-  transform-origin: top left;
+  max-width: min(360px, var(--popover-max-width, calc(100vw - 24px)));
+  translate: var(--popover-shift, 0px) 0;
+  transform-origin: calc(-1 * var(--popover-shift, 0px)) top;
 }
 
 .nav-dropdown-compare {
@@ -1562,8 +1565,9 @@ body {
     border-bottom: 1px solid var(--border-2);
   }
 
+  /* Falls mid-row, so a part-shown row says the list goes on */
   #file-list-items {
-    max-height: min(224px, 30vh);
+    max-height: min(248px, 34vh);
     overflow-y: auto;
   }
 
@@ -3195,8 +3199,14 @@ button.file-action-btn.has-file-comments {
    taken out of the flow and kept invisible, so it is still copied. */
 .diff-table-split .line-code {
   position: relative;
-  display: block;
-  padding-left: var(--indent, 0ch);
+  /* Inline-block rather than block, so a selection across both halves still
+     copies them on one line, separated by a tab */
+  display: inline-block;
+  width: 100%;
+  box-sizing: border-box;
+  vertical-align: top;
+  /* Never more than half the half: deep nesting keeps room for its code */
+  padding-left: min(var(--indent, 0ch), 50%);
 }
 
 .diff-table-split .line-indent {

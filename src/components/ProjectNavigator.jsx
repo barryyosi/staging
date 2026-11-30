@@ -11,6 +11,7 @@ import {
   handleMenuButtonKeyDown,
   useMenuKeyboard,
 } from '../hooks/useMenuKeyboard';
+import { useKeepInWindow } from '../utils/popupPlacement';
 
 const PROJECT_DROPDOWN_ID = 'project-dropdown';
 const WORKTREE_DROPDOWN_ID = 'worktree-dropdown';
@@ -41,6 +42,7 @@ function SwitchDropdown({ id, label, triggerRef, options, onSelect, onClose }) {
     triggerRef,
     onClose,
   });
+  useKeepInWindow(ref);
 
   return (
     <div
@@ -159,6 +161,7 @@ function CompareDropdown({
     onClose,
     filterRef: inputRef,
   });
+  useKeepInWindow(popupRef);
 
   const entries = useMemo(
     () =>

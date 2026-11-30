@@ -398,7 +398,8 @@ export const SELECTED_ACCENT_TINT = 2.2;
 
 // The colors that carry meaning, checked for staying apart the way the
 // built-ins are (SEPARATION), for a custom palette: each entry is the two
-// colors, how far apart they are and the minimum
+// colors, how far apart they are and the minimum. The last ('tint') is the
+// other way round: how much of the accent the selected row shows.
 export function auditSeparation(seeds, tints) {
   const selectedRow = mixHex(
     seeds.accent,
@@ -406,12 +407,14 @@ export function auditSeparation(seeds, tints) {
     mixHex(seeds.text, 4, seeds.surface),
   );
   const delRow = mixHex(seeds.del, tints.row, seeds.surface);
+  const addRow = mixHex(seeds.add, tints.row, seeds.surface);
   const pairs = [
     ['Accent and removed', seeds.accent, seeds.del, SEPARATION.accent],
     ['Accent and added', seeds.accent, seeds.add, SEPARATION.accent],
     ['Accent and modified', seeds.accent, seeds.warn, SEPARATION.modified],
     ['Modified and removed', seeds.warn, seeds.del, SEPARATION.modifiedRemoved],
     ['Selected and removed rows', selectedRow, delRow, SEPARATION.selectedFill],
+    ['Selected and added rows', selectedRow, addRow, SEPARATION.selectedFill],
   ];
   const checks = pairs.map(([label, a, b, min]) => {
     const distance = deltaE(a, b);
@@ -421,6 +424,7 @@ export function auditSeparation(seeds, tints) {
   const tint = accentTint(selectedRow, seeds.accent);
   if (tint !== null) {
     checks.push({
+      kind: 'tint',
       label: 'Selected row shows the accent',
       a: selectedRow,
       b: seeds.accent,

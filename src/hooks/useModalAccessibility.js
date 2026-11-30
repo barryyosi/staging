@@ -20,6 +20,19 @@ function getFocusable(container) {
   );
 }
 
+// The button that opened the popup `element` sits in (the one naming it in
+// aria-controls), if any
+function popupTrigger(element) {
+  for (let node = element; node; node = node.parentElement) {
+    if (!node.id) continue;
+    const trigger = document.querySelector(
+      `[aria-controls="${CSS.escape(node.id)}"]`,
+    );
+    if (trigger && !node.contains(trigger)) return trigger;
+  }
+  return null;
+}
+
 // Focus for a modal dialog: in on open (`initialFocusRef`, else its first
 // control), trapped inside while open, and back where it came from on close.
 // Escape closes it. The dialog is the topmost layer, so it takes Escape on
@@ -31,6 +44,9 @@ export function useModalAccessibility({
   initialFocusRef,
 }) {
   const previousFocusRef = useRef(null);
+  // Opened from inside a popover, which closes as the dialog takes focus:
+  // focus goes back to the popover's button instead
+  const fallbackFocusRef = useRef(null);
   // The listener stays put while the dialog is open: re-adding it would run
   // the open steps again and pull focus back to the initial target
   const onCloseRef = useRef(onClose);
@@ -45,6 +61,7 @@ export function useModalAccessibility({
 
     const active = document.activeElement;
     previousFocusRef.current = active instanceof HTMLElement ? active : null;
+    fallbackFocusRef.current = popupTrigger(previousFocusRef.current);
 
     if (!container.hasAttribute('tabindex')) {
       container.setAttribute('tabindex', '-1');
@@ -99,10 +116,13 @@ export function useModalAccessibility({
       document.removeEventListener('keydown', handleKeyDown, true);
 
       const previous = previousFocusRef.current;
-      if (previous && typeof previous.focus === 'function') {
+      const fallback = fallbackFocusRef.current;
+      if (previous || fallback) {
         requestAnimationFrame(() => {
-          if (document.contains(previous)) {
+          if (previous && document.contains(previous)) {
             previous.focus();
+          } else if (fallback && document.contains(fallback)) {
+            fallback.focus();
           }
         });
       }

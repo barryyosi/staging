@@ -42,7 +42,13 @@ import { FileCommentBubble, FileCommentForm } from './FileComments';
 import PreviewBody from './PreviewBody';
 import FileEditor from './FileEditor';
 import { MarqueeFileName } from './FileSidebar';
-import { previewBlockAdd, previewFocusTarget } from '../utils/focusReturn';
+import {
+  clearPendingLine,
+  focusLineWhenShown,
+  pendingLineFor,
+  previewBlockAdd,
+  previewFocusTarget,
+} from '../utils/focusReturn';
 
 const EMPTY_SET = new Set();
 
@@ -268,47 +274,53 @@ function LineEditInput({ content, onConfirm, onCancel }) {
 // change. Shared by the unified DiffLine and the side-by-side SplitDiffRow so
 // both layouts keep identical highlighting, comment, and inline-edit behavior.
 // Split view wraps long lines, and every visual line of a wrapped line
-// starts at its indent, so nested code keeps its shape. The leading
-// whitespace sits in its own span: inline in unified view; in split view out
-// of the flow (still copied with the line), with --indent (its width in
-// columns, tabs to the next stop of 4 as the table's tab-size) as padding
-// instead. Preserved whitespace in the flow would let a first word too long
-// for the line break after the indentation and leave it alone on a line.
-const TAB_SIZE = 4;
+// starts at its indent, so nested code keeps its shape. The indentation up
+// to its last full tab stop sits in its own span: inline in unified view; in
+// split view out of the flow (copied all the same, see keepSplitIndent),
+// with --indent (its width in columns) as padding instead, so tab stops
+// further along the line stay where they were. Preserved whitespace in the
+// flow would let a first word too long for the line break after the
+// indentation and leave it alone on a line.
+const TAB_SIZE = 4; // the table's tab-size
 
-function indentColumns(lead) {
+// How many leading characters reach the last full tab stop of the
+// indentation, and how many columns they take
+function hangingIndent(content) {
   let cols = 0;
-  for (const ch of lead) {
-    cols = ch === '\t' ? cols + TAB_SIZE - (cols % TAB_SIZE) : cols + 1;
+  let hang = { chars: 0, cols: 0 };
+  for (let i = 0; i < content.length; i += 1) {
+    const ch = content[i];
+    if (ch === '\t') cols += TAB_SIZE - (cols % TAB_SIZE);
+    else if (ch === ' ') cols += 1;
+    else return hang;
+    if (cols % TAB_SIZE === 0) hang = { chars: i + 1, cols };
   }
-  return cols;
+  return { chars: 0, cols: 0 }; // whitespace only: nothing to hang
 }
 
-// Highlighted HTML without its leading whitespace, which may sit inside a
-// token's span: tags are kept, only text up to the first other character
-// is dropped
-function stripIndent(html) {
+// Highlighted HTML without its first `count` characters of leading
+// whitespace, which may sit inside a token's span (tags are kept)
+function dropLeadingWhitespace(html, count) {
   let out = '';
   let i = 0;
-  while (i < html.length) {
+  let left = count;
+  while (i < html.length && left > 0) {
     if (html[i] === '<') {
       const close = html.indexOf('>', i);
       if (close === -1) break;
       out += html.slice(i, close + 1);
       i = close + 1;
-    } else if (html[i] === ' ' || html[i] === '\t') {
-      i += 1;
     } else {
-      break;
+      i += 1;
+      left -= 1;
     }
   }
   return out + html.slice(i);
 }
 
 function LineCode({ content, html }) {
-  const lead = /^[\t ]*/.exec(content)[0];
-  // Whitespace-only lines have nothing to hang
-  if (!lead || lead.length === content.length) {
+  const hang = hangingIndent(content);
+  if (hang.chars === 0) {
     return html ? (
       <span className="line-code" dangerouslySetInnerHTML={{ __html: html }} />
     ) : (
@@ -316,18 +328,62 @@ function LineCode({ content, html }) {
     );
   }
   return (
-    <span
-      className="line-code"
-      style={{ '--indent': `${indentColumns(lead)}ch` }}
-    >
-      <span className="line-indent">{lead}</span>
+    <span className="line-code" style={{ '--indent': `${hang.cols}ch` }}>
+      <span className="line-indent">{content.slice(0, hang.chars)}</span>
       {html ? (
-        <span dangerouslySetInnerHTML={{ __html: stripIndent(html) }} />
+        <span
+          dangerouslySetInnerHTML={{
+            __html: dropLeadingWhitespace(html, hang.chars),
+          }}
+        />
       ) : (
-        content.slice(lead.length)
+        content.slice(hang.chars)
       )}
     </span>
   );
+}
+
+// The split view's indentation is out of the flow, so a selection made with
+// the mouse (a drag from the line's start, a triple-click) begins after it.
+// On copy, a selection that begins right after a line's indentation is
+// widened to include it, so the copied code keeps its whitespace.
+function keepSplitIndent() {
+  const selection = document.getSelection();
+  if (!selection?.rangeCount) return;
+  const range = selection.getRangeAt(0);
+  const start =
+    range.startContainer.nodeType === Node.ELEMENT_NODE
+      ? range.startContainer
+      : range.startContainer.parentElement;
+  const indent = start
+    ?.closest('.diff-table-split .line-code')
+    ?.querySelector(':scope > .line-indent');
+  if (!indent || indent.contains(range.startContainer)) return;
+  const between = document.createRange();
+  between.setStartAfter(indent);
+  between.setEnd(range.startContainer, range.startOffset);
+  if (between.collapsed || between.toString() === '') {
+    range.setStartBefore(indent);
+    selection.removeAllRanges();
+    selection.addRange(range);
+  }
+}
+
+// One copy listener however many cards are mounted
+let copyListenerUsers = 0;
+function useKeepSplitIndent() {
+  useEffect(() => {
+    copyListenerUsers += 1;
+    if (copyListenerUsers === 1) {
+      document.addEventListener('copy', keepSplitIndent, true);
+    }
+    return () => {
+      copyListenerUsers -= 1;
+      if (copyListenerUsers === 0) {
+        document.removeEventListener('copy', keepSplitIndent, true);
+      }
+    };
+  }, []);
 }
 
 function DiffLineCells({
@@ -865,6 +921,7 @@ function DiffViewer({
   const expandedGapsRef = useRef(expandedGaps);
   const fileContentCache = useRef(null);
   const cardRef = useRef(null);
+  useKeepSplitIndent();
   const bodyRef = useRef(null);
   const headerRef = useRef(null);
 
@@ -1124,6 +1181,28 @@ function DiffViewer({
     if (active && active !== document.body) return;
     focusReturnTarget(cardRef.current, focusReturn)?.focus();
   }, [focusReturn]);
+
+  // A line left pending by an inline edit (see handleConfirmEditLine): on
+  // every render until this card shows the line. The edit input still open
+  // means wait; focus anywhere else means the reader moved on.
+  useLayoutEffect(() => {
+    const pending = pendingLineFor(filePath);
+    if (!pending) return;
+    const active = document.activeElement;
+    if (active && active !== document.body) {
+      if (!active.closest('.line-edit-input')) clearPendingLine();
+      return;
+    }
+    const card = cardRef.current;
+    // An edited context line comes back as an added one
+    const control =
+      card &&
+      (lineGutterControl(card, pending.line, pending.lineType) ??
+        lineGutterControl(card, pending.line, 'add'));
+    if (!control) return;
+    clearPendingLine();
+    control.focus();
+  });
 
   const lineFormKey = activeLineKey || editingLineKey;
   const lineForm = activeLineKey ? activeForm : editingComment;
@@ -1492,20 +1571,27 @@ function DiffViewer({
     setEditingLine({ lineNum, lineType, content });
   }, []);
 
-  // Once the edit closes, focus goes back to the line's gutter control
+  // Once the edit closes, focus goes back to the line's gutter control. An
+  // applied edit reloads the diffs and re-mounts this card, so the line is
+  // focused by whichever card shows it next (the pending-line effect).
   const handleConfirmEditLine = useCallback(
     async (lineNum, newContent) => {
+      if (cardRef.current?.contains(document.activeElement)) {
+        focusLineWhenShown({
+          filePath,
+          line: lineNum,
+          lineType: editingLine?.lineType,
+        });
+      }
       try {
         await onEditLine(filePath, lineNum, newContent);
-        if (editingLine) {
-          returnFocusTo({ line: lineNum, lineType: editingLine.lineType });
-        }
         setEditingLine(null);
       } catch {
         // keep editing active on error so the user can retry
+        clearPendingLine();
       }
     },
-    [filePath, onEditLine, editingLine, returnFocusTo],
+    [filePath, onEditLine, editingLine],
   );
 
   const handleCancelEditLine = useCallback(() => {
