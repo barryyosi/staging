@@ -30,10 +30,11 @@ function dismissKeepingFocus(control, change) {
   flushSync(change);
   if (!list || (control.isConnected && !control.disabled)) return;
   const left = items();
+  // While the note is being edited its editor stands in for the entry
   (
     left[index] ??
     left[index - 1] ??
-    list.querySelector(GENERAL_NOTE_ENTRY)
+    list.querySelector(`${GENERAL_NOTE_ENTRY}, .general-note-textarea`)
   )?.focus();
 }
 

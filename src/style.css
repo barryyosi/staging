@@ -505,6 +505,9 @@ body {
    slides in (useKeepInWindow) to keep 12px from either window edge */
 .nav-dropdown {
   left: 0;
+  /* As wide as its longest name allows (max-width); the grids inside let
+     their rows shrink to it, so a long branch name ends in an ellipsis */
+  width: max-content;
   min-width: 220px;
   max-width: min(360px, var(--popover-max-width, calc(100vw - 24px)));
   translate: var(--popover-shift, 0px) 0;
@@ -525,6 +528,11 @@ body {
 .nav-dropdown-group {
   display: grid;
   gap: 1px;
+}
+
+.nav-dropdown-scroll > *,
+.nav-dropdown-group > * {
+  min-width: 0;
 }
 
 .nav-dropdown-item-name {
@@ -1565,10 +1573,20 @@ body {
     border-bottom: 1px solid var(--border-2);
   }
 
-  /* Falls mid-row, so a part-shown row says the list goes on */
+  /* Mostly falls mid-row, and fades out while rows sit below (FileSidebar
+     useMoreBelow), so the list never looks complete when it is not */
   #file-list-items {
     max-height: min(248px, 34vh);
     overflow-y: auto;
+  }
+
+  /* A mask reads only alpha: any opaque token does */
+  #file-list-items[data-more-below] {
+    mask-image: linear-gradient(
+      to bottom,
+      var(--bg-surface) calc(100% - 28px),
+      transparent
+    );
   }
 
   .sidebar-resizer {
@@ -7353,6 +7371,11 @@ body.is-resizing-sidebar * {
 .contrast-checks .is-low svg,
 .contrast-checks .is-low .contrast-ratio {
   color: var(--status-modified-text);
+}
+
+/* The target beside a value that misses it */
+.contrast-checks .contrast-min {
+  color: var(--text-3);
 }
 
 .contrast-summary {

@@ -21,24 +21,35 @@ export function previewBlockAdd(container, block) {
 // A line to focus once its file's card shows it again. Applying an inline
 // line edit reloads every diff, which re-mounts the cards, so the card that
 // asked is gone by then; the new one takes this as it renders (DiffViewer).
-// It lapses after a few seconds, or once focus has gone anywhere else.
+// It lapses after a few seconds, and as soon as the reader presses or
+// focuses anything outside the edit: the reload may destroy what they
+// chose, but the line must not take focus back from them.
 const PENDING_LINE_MS = 5000;
 let pendingLine = null;
 
+function movedOn(event) {
+  if (!event.target.closest?.('.line-edit-wrap')) clearPendingLine();
+}
+
 export function focusLineWhenShown({ filePath, line, lineType }) {
+  clearPendingLine();
   pendingLine = {
     filePath,
     line,
     lineType,
     until: performance.now() + PENDING_LINE_MS,
   };
+  document.addEventListener('focusin', movedOn, true);
+  document.addEventListener('pointerdown', movedOn, true);
 }
 
 export function pendingLineFor(filePath) {
-  if (pendingLine && performance.now() > pendingLine.until) pendingLine = null;
+  if (pendingLine && performance.now() > pendingLine.until) clearPendingLine();
   return pendingLine?.filePath === filePath ? pendingLine : null;
 }
 
 export function clearPendingLine() {
   pendingLine = null;
+  document.removeEventListener('focusin', movedOn, true);
+  document.removeEventListener('pointerdown', movedOn, true);
 }

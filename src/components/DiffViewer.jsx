@@ -274,26 +274,27 @@ function LineEditInput({ content, onConfirm, onCancel }) {
 // change. Shared by the unified DiffLine and the side-by-side SplitDiffRow so
 // both layouts keep identical highlighting, comment, and inline-edit behavior.
 // Split view wraps long lines, and every visual line of a wrapped line
-// starts at its indent, so nested code keeps its shape. The indentation up
-// to its last full tab stop sits in its own span: inline in unified view; in
-// split view out of the flow (copied all the same, see keepSplitIndent),
-// with --indent (its width in columns) as padding instead, so tab stops
-// further along the line stay where they were. Preserved whitespace in the
-// flow would let a first word too long for the line break after the
-// indentation and leave it alone on a line.
+// starts at its indent, so nested code keeps its shape. The indentation sits
+// in its own span: inline in unified view; in split view out of the flow
+// (copied all the same, see keepSplitIndent), with --indent (its width in
+// columns) as padding instead. Preserved whitespace in the flow would let a
+// first word too long for the line break after the indentation and leave it
+// alone on a line.
 const TAB_SIZE = 4; // the table's tab-size
 
-// How many leading characters reach the last full tab stop of the
-// indentation, and how many columns they take
+// How many leading characters to hang, and how many columns they take: the
+// whole indentation, except on a line with a tab further along, whose tab
+// stops count from the content edge. There the indentation hangs only up
+// to its last full tab stop, so the stops stay where they were.
 function hangingIndent(content) {
   let cols = 0;
-  let hang = { chars: 0, cols: 0 };
+  let lastStop = { chars: 0, cols: 0 };
   for (let i = 0; i < content.length; i += 1) {
     const ch = content[i];
     if (ch === '\t') cols += TAB_SIZE - (cols % TAB_SIZE);
     else if (ch === ' ') cols += 1;
-    else return hang;
-    if (cols % TAB_SIZE === 0) hang = { chars: i + 1, cols };
+    else return content.includes('\t', i) ? lastStop : { chars: i, cols };
+    if (cols % TAB_SIZE === 0) lastStop = { chars: i + 1, cols };
   }
   return { chars: 0, cols: 0 }; // whitespace only: nothing to hang
 }
@@ -1183,25 +1184,29 @@ function DiffViewer({
   }, [focusReturn]);
 
   // A line left pending by an inline edit (see handleConfirmEditLine): on
-  // every render until this card shows the line. The edit input still open
-  // means wait; focus anywhere else means the reader moved on.
+  // every render until this card shows the line. The edit still open means
+  // wait; focus elsewhere means the reader moved on (focusReturn.js also
+  // drops it the moment they press or focus anything else).
   useLayoutEffect(() => {
     const pending = pendingLineFor(filePath);
     if (!pending) return;
     const active = document.activeElement;
     if (active && active !== document.body) {
-      if (!active.closest('.line-edit-input')) clearPendingLine();
+      if (!active.closest('.line-edit-wrap')) clearPendingLine();
       return;
     }
     const card = cardRef.current;
-    // An edited context line comes back as an added one
+    if (!card?.querySelector('.diff-file-body td.line-num')) return;
+    // An edited context line comes back as an added one, and an added line
+    // edited back to its old text as a context one; with no line left to
+    // land on, the file's comment button
     const control =
-      card &&
-      (lineGutterControl(card, pending.line, pending.lineType) ??
-        lineGutterControl(card, pending.line, 'add'));
-    if (!control) return;
+      lineGutterControl(card, pending.line, pending.lineType) ??
+      lineGutterControl(card, pending.line, 'add') ??
+      lineGutterControl(card, pending.line, 'context') ??
+      card.querySelector('.file-action-comment');
     clearPendingLine();
-    control.focus();
+    control?.focus();
   });
 
   const lineFormKey = activeLineKey || editingLineKey;
@@ -2325,7 +2330,10 @@ function ChunkRows({
     const commentCount = lineComments?.length || 0;
     const commentsExpanded = isCommentLineExpanded(lineKey);
 
-    const isEditingThisLine = editingLine?.lineNum === lineNum;
+    // The edit is on the new side: a removed line with the same number is
+    // another line
+    const isEditingThisLine =
+      change.type !== 'del' && editingLine?.lineNum === lineNum;
     rows.push(
       <DiffLine
         key={`line-${i}`}

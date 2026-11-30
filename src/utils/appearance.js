@@ -11,6 +11,7 @@ import {
   ensureContrast,
   isHexColor,
   mixHex,
+  mixOklab,
   normalizeHex,
   readableOn,
 } from './color.js';
@@ -337,7 +338,7 @@ export function auditSeeds(seeds, tints) {
   const selectedRow = mixHex(
     seeds.accent,
     tints.selected,
-    mixHex(seeds.text, 4, seeds.surface),
+    mixOklab(seeds.text, 4, seeds.surface),
   );
   const pairs = [
     { label: 'Text', fg: seeds.text, bgs: [seeds.surface], min: 4.5 },
@@ -404,7 +405,7 @@ export function auditSeparation(seeds, tints) {
   const selectedRow = mixHex(
     seeds.accent,
     tints.selected,
-    mixHex(seeds.text, 4, seeds.surface),
+    mixOklab(seeds.text, 4, seeds.surface),
   );
   const delRow = mixHex(seeds.del, tints.row, seeds.surface);
   const addRow = mixHex(seeds.add, tints.row, seeds.surface);

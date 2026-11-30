@@ -73,6 +73,28 @@ function followActiveFile(item) {
   if (list) scrollIntoViewWithin(list, item);
 }
 
+// Below 720px only the rows scroll (style.css); while more of them sit
+// below, the list's bottom edge fades out, so a cut that happens to fall
+// between two rows still reads as "more below"
+function useMoreBelow(navRef, contentKey) {
+  useEffect(() => {
+    const rows = navRef.current?.querySelector('#file-list-items');
+    if (!rows) return undefined;
+    const update = () => {
+      const more = rows.scrollTop + rows.clientHeight < rows.scrollHeight - 1;
+      rows.toggleAttribute('data-more-below', more);
+    };
+    update();
+    rows.addEventListener('scroll', update, { passive: true });
+    const observer = new ResizeObserver(update);
+    observer.observe(rows);
+    return () => {
+      rows.removeEventListener('scroll', update);
+      observer.disconnect();
+    };
+  }, [navRef, contentKey]);
+}
+
 function ReviewedCheck() {
   return (
     <span
@@ -631,6 +653,11 @@ function FileSidebar({
   const [trackedFiles, setTrackedFiles] = useState(null);
   const trackedFilesFetched = useRef(false);
   const [expandedMap] = useState(() => new Map());
+  const navRef = useRef(null);
+  useMoreBelow(
+    navRef,
+    [viewMode, searchQuery, showUnstaged, showAllFiles, files?.length].join(),
+  );
 
   useEffect(() => {
     localStorage.setItem(VIEW_STORAGE_KEY, viewMode);
@@ -714,7 +741,7 @@ function FileSidebar({
   const isTree = viewMode === 'tree';
 
   return (
-    <nav id="file-list">
+    <nav id="file-list" ref={navRef}>
       <div className="file-sidebar-header">
         <h2>
           Files <span className="file-sidebar-count">{files.length}</span>

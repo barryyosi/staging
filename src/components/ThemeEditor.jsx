@@ -19,6 +19,10 @@ import {
 import { normalizeHex } from '../utils/color';
 import { isTypingTarget } from '../hooks/useAppearanceShortcuts';
 
+// One decimal, rounded down: a value just short of its minimum never shows
+// as the minimum itself next to a warning
+const oneDecimal = (value) => (Math.floor(value * 10) / 10).toFixed(1);
+
 function ColorField({ field, value, onChange }) {
   const id = useId();
   const [text, setText] = useState(value);
@@ -313,7 +317,13 @@ function ThemeEditor({
                 </span>
                 <span className="contrast-name">{check.label}</span>
                 <span className="contrast-ratio">
-                  {check.ratio.toFixed(1)}:1
+                  {oneDecimal(check.ratio)}:1
+                  {!check.pass && (
+                    <span className="contrast-min" aria-hidden="true">
+                      {' '}
+                      / {check.min}
+                    </span>
+                  )}
                 </span>
                 {check.pass ? (
                   <Check size={14} strokeWidth={2.25} aria-label="Readable" />
@@ -356,7 +366,13 @@ function ThemeEditor({
                 {/* Color difference (OKLab × 100); for the tint, how much of
                     the accent the row carries */}
                 <span className="contrast-ratio">
-                  {check.distance.toFixed(1)}
+                  {oneDecimal(check.distance)}
+                  {!check.pass && (
+                    <span className="contrast-min" aria-hidden="true">
+                      {' '}
+                      / {check.min}
+                    </span>
+                  )}
                 </span>
                 {check.pass ? (
                   <Check

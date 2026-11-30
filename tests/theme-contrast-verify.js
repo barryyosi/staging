@@ -16,7 +16,8 @@ import {
   accentTint,
   contrastRatio,
   deltaE,
-  mixHex,
+  mixOklab,
+  oklabHex,
   parseHex,
 } from '../src/utils/color.js';
 import {
@@ -112,9 +113,13 @@ function tokensFor(seeds, scheme) {
       pctA && splitTopLevel(b, ' ').length === 1,
       `expected color-mix(in oklab, <color> <pct>, <color>): ${expr}`,
     );
-    return mixHex(evaluate(colorA), percent(pctA), evaluate(b));
+    // Nested mixes stay unrounded until the end, as the browser paints them
+    return mixOklab(evaluate(colorA), percent(pctA), evaluate(b));
   };
-  return (name) => evaluate(`var(--${name})`);
+  return (name) => {
+    const value = evaluate(`var(--${name})`);
+    return typeof value === 'string' ? value : oklabHex(value);
+  };
 }
 
 const SYNTAX = [

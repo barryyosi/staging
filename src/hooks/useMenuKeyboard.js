@@ -85,11 +85,18 @@ export function usePopupFocus({ popupRef, triggerRef, onClose, initialFocus }) {
   }, [popupRef]);
 
   useEffect(() => {
+    const isOutside = (target) =>
+      !popupRef.current?.contains(target) &&
+      !triggerRef.current?.contains(target);
+
     function handlePointerDown(event) {
-      const popup = popupRef.current;
-      if (popup?.contains(event.target)) return;
-      if (triggerRef.current?.contains(event.target)) return;
-      close(false);
+      if (isOutside(event.target)) close(false);
+    }
+
+    // Focus landing anywhere else (a dialog opened by its shortcut) closes
+    // the popup too, so it never sits under that layer taking its Escape
+    function handleFocusIn(event) {
+      if (isOutside(event.target)) close(false);
     }
 
     // Capture phase: the topmost popup takes Escape before anything below
@@ -103,9 +110,11 @@ export function usePopupFocus({ popupRef, triggerRef, onClose, initialFocus }) {
 
     document.addEventListener('pointerdown', handlePointerDown);
     document.addEventListener('keydown', handleKeyDown, true);
+    document.addEventListener('focusin', handleFocusIn);
     return () => {
       document.removeEventListener('pointerdown', handlePointerDown);
       document.removeEventListener('keydown', handleKeyDown, true);
+      document.removeEventListener('focusin', handleFocusIn);
     };
   }, [close, popupRef, triggerRef]);
 

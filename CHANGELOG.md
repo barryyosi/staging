@@ -28,12 +28,13 @@
 
 ### Fixes
 - Clicking a comment in the comments panel opens it in its own file; it could open the same line number in another file. It also expands a collapsed file and switches between Diff and Preview as needed.
-- The comments dropdown, and the project, worktree and compare menus with long branch names, stay inside the window at narrow widths.
+- The comments dropdown, and the project, worktree and compare menus with long branch names, stay inside the window at narrow widths; long branch names in the compare menu end in an ellipsis instead of pushing its hints out of view.
 - The line-stats popover on the progress ring no longer pulls focus back when you click elsewhere; clicking the ring again closes it.
 - In side-by-side view the hunk actions no longer cover the gutter `+`, so clicking `+` can no longer unstage a hunk.
 - Pressing Ctrl/Cmd+Enter twice when posting a comment no longer opens the commit dialog.
 - Pressing `j` or `k` several times quickly moves that many files.
 - Files that end in a change no longer scroll a few pixels inside their card.
+- In unified view, editing a line no longer also opens an editor on the removed line with the same number, where Enter rewrote the staged line to its old text.
 - Enter on the general note's or a comment's dismiss button in the comments panel dismisses it instead of opening or jumping to it.
 
 ## 0.7.0 - 2026-09-19

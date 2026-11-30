@@ -62,12 +62,26 @@ function oklabToRgb([L, a, b]) {
   ].map((c) => toGamma(Math.min(1, Math.max(0, c))));
 }
 
-// color-mix(in oklab, a pct%, b)
-export function mixHex(a, pct, b) {
-  const A = rgbToOklab(parseHex(a));
-  const B = rgbToOklab(parseHex(b));
+const asOklab = (color) =>
+  typeof color === 'string' ? rgbToOklab(parseHex(color)) : color;
+
+// color-mix(in oklab, a pct%, b), left unrounded: a and b are hex strings or
+// the OKLab result of an inner mix, so a nested mix rounds once, at the end,
+// as the browser does when it paints
+export function mixOklab(a, pct, b) {
+  const A = asOklab(a);
+  const B = asOklab(b);
   const p = pct / 100;
-  return toHex(oklabToRgb(A.map((v, i) => v * p + B[i] * (1 - p))));
+  return A.map((v, i) => v * p + B[i] * (1 - p));
+}
+
+export function oklabHex(lab) {
+  return toHex(oklabToRgb(lab));
+}
+
+// color-mix(in oklab, a pct%, b) as hex
+export function mixHex(a, pct, b) {
+  return oklabHex(mixOklab(a, pct, b));
 }
 
 // Distance between two colors in OKLab × 100, the space themes.css mixes in;
