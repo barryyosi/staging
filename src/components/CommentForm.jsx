@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect } from 'react';
 import KeyCombo from './KeyCombo';
+import { holdSubmitChord, isSubmitChord } from '../utils/submitChord';
 import CommentRow from './CommentRow';
 
 export default function CommentForm({
@@ -25,11 +26,14 @@ export default function CommentForm({
   }, [initialContent]);
 
   function handleKeyDown(e) {
-    if (canSubmit && e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+    if (canSubmit && isSubmitChord(e)) {
       e.preventDefault();
+      holdSubmitChord();
       onSubmit(value);
     }
+    // Taken here: the diff's own Escape (fold every open card) skips it
     if (e.key === 'Escape') {
+      e.preventDefault();
       onCancel();
     }
   }

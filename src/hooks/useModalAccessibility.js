@@ -20,12 +20,24 @@ function getFocusable(container) {
   );
 }
 
+// Focus for a modal dialog: in on open (`initialFocusRef`, else its first
+// control), trapped inside while open, and back where it came from on close.
+// Escape closes it. The dialog is the topmost layer, so it takes Escape on
+// document in the capture phase, before anything underneath, and marks it
+// with preventDefault so those layers (an open inline comment) leave it be.
 export function useModalAccessibility({
   containerRef,
   onClose,
   initialFocusRef,
 }) {
   const previousFocusRef = useRef(null);
+  // The listener stays put while the dialog is open: re-adding it would run
+  // the open steps again and pull focus back to the initial target
+  const onCloseRef = useRef(onClose);
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -48,8 +60,9 @@ export function useModalAccessibility({
 
     function handleKeyDown(event) {
       if (event.key === 'Escape') {
+        if (event.defaultPrevented) return;
         event.preventDefault();
-        onClose?.();
+        onCloseRef.current?.();
         return;
       }
 
@@ -80,10 +93,10 @@ export function useModalAccessibility({
       }
     }
 
-    document.addEventListener('keydown', handleKeyDown);
+    document.addEventListener('keydown', handleKeyDown, true);
 
     return () => {
-      document.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('keydown', handleKeyDown, true);
 
       const previous = previousFocusRef.current;
       if (previous && typeof previous.focus === 'function') {
@@ -94,5 +107,5 @@ export function useModalAccessibility({
         });
       }
     };
-  }, [containerRef, onClose, initialFocusRef]);
+  }, [containerRef, initialFocusRef]);
 }

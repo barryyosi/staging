@@ -1314,7 +1314,8 @@ body {
    only what truly does not fit goes and every control keeps its full size.
    Hidden words stay in the accessible names. A control that has focus, or
    whose panel is open, stays until it lets go: pressing the layout toggle
-   can be what makes it go, and focus must not drop to the page. */
+   can be what makes it go, and focus must not drop to the page. Only the
+   very last step takes the Appearance button while its panel is open. */
 #header[data-shed~='reviewed'] .progress-ring-suffix,
 #header[data-shed~='help'] .btn-shortcuts,
 #header[data-shed~='layout'] .btn-diff-layout[aria-pressed='false']:not(:focus),
@@ -1328,7 +1329,9 @@ body {
   .header-group-appearance
   [data-appearance-toggle]:not(:focus),
 #header[data-shed~='appearance']
-  .header-group-appearance:not(:has(:focus, [aria-expanded='true'])) {
+  .header-group-appearance:not(:has(:focus, [aria-expanded='true'])),
+#header[data-shed~='appearance-open']
+  .header-group-appearance:not(:has(:focus)) {
   display: none;
 }
 
@@ -1431,10 +1434,20 @@ body {
 }
 
 /* === LAYOUT === */
+/* The sidebar's width is the saved one, held by App.jsx to a share of the
+   review's width so the diff keeps most of a narrow window */
 #layout {
   display: grid;
   grid-template-columns: var(--sidebar-width, 300px) 10px minmax(0, 1fr);
   min-height: calc(100vh - 64px);
+}
+
+/* Too narrow for a column beside the diff: the file list moves above it (see
+   FILE SIDEBAR) and the diff takes the full width */
+@media (max-width: 720px) {
+  #layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 /* === FILE SIDEBAR === */
@@ -1534,6 +1547,22 @@ body {
 
 .sidebar-resize-guide.active {
   opacity: 1;
+}
+
+/* Above the diff on a narrow window: a short list of its own that the page
+   scrolls past, nothing hidden behind a control. It keeps the active file in
+   view by scrolling itself, never the page (FileSidebar). */
+@media (max-width: 720px) {
+  #file-list {
+    position: static;
+    max-height: min(320px, 40vh);
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--border-2);
+  }
+
+  .sidebar-resizer {
+    display: none;
+  }
 }
 
 /* === FILE SIDEBAR HEADER === */
@@ -2843,11 +2872,24 @@ button.file-action-btn.has-file-comments {
      tinted rows meet without hairline seams */
   --diff-line-height: calc(var(--code-size) * 1.6);
   --diff-row-hover: color-mix(in oklab, var(--text-1) 4%, transparent);
+  --diff-range-wash: color-mix(
+    in oklab,
+    var(--comment-border) 22%,
+    transparent
+  );
+  --diff-range-edge: color-mix(
+    in oklab,
+    var(--comment-border),
+    var(--text-1) 25%
+  );
   min-width: 100%;
   border-collapse: collapse;
   font-family: var(--font-code);
   font-size: var(--code-size);
   line-height: var(--diff-line-height);
+  /* As in the preview: a tab-indented line keeps room for its code in a
+     narrow split half */
+  tab-size: 4;
 }
 
 @supports (width: round(1.5px, 1px)) {
@@ -2865,7 +2907,6 @@ button.file-action-btn.has-file-comments {
   width: 28px;
   min-width: 28px;
   padding: 0 5px;
-  vertical-align: middle;
   text-align: center;
   position: sticky;
   left: 0;
@@ -2955,15 +2996,18 @@ button.file-action-btn.has-file-comments {
   font-variant-ligatures: var(--code-ligatures);
 }
 
-/* The + in the gutter: appears with its row, takes the accent when aimed at */
+/* The + in the gutter: appears with its row, takes the accent when aimed at.
+   Centered on the line's first text line, so it stays beside the start of a
+   line that wraps (split view). */
 .diff-table .btn-comment {
+  /* Never taller than the row, so small code sizes keep their rhythm */
+  --comment-btn-size: min(18px, calc(var(--diff-line-height) - 2px));
   display: flex;
   align-items: center;
   justify-content: center;
-  /* Never taller than the row, so small code sizes keep their rhythm */
-  width: min(18px, calc(var(--diff-line-height) - 2px));
-  height: min(18px, calc(var(--diff-line-height) - 2px));
-  margin: 0 auto;
+  width: var(--comment-btn-size);
+  height: var(--comment-btn-size);
+  margin: calc((var(--diff-line-height) - var(--comment-btn-size)) / 2) auto 0;
   padding: 0;
   border: 1px solid var(--border-1);
   border-radius: var(--radius-xs);
@@ -2986,8 +3030,10 @@ button.file-action-btn.has-file-comments {
   display: block;
 }
 
+/* Shown with its row: under the pointer, or holding keyboard focus (not a
+   click's focus, which would leave it showing once the pointer moves on) */
 .diff-line:hover .btn-comment,
-.diff-line:focus-within .btn-comment {
+.diff-line:has(:focus-visible) .btn-comment {
   opacity: 1;
   transform: none;
   pointer-events: auto;
@@ -3022,14 +3068,26 @@ button.file-action-btn.has-file-comments {
   );
 }
 
-/* Lines in a multi-line comment range. Per cell so a split row can tint one
-   side only. */
+/* Lines in a multi-line comment range: a light wash of the comment color
+   over each cell's own tint, like the hover wash, so added and removed lines
+   keep their colors (gutter and numbers included) inside the range, and an
+   edge down the gutter, where the range is dragged, marking where it starts
+   and ends. Per cell so a split row can mark one side only. */
 .diff-table .diff-line td.range-selected {
-  background-color: var(--comment-bg);
+  background-image: linear-gradient(
+    var(--diff-range-wash),
+    var(--diff-range-wash)
+  );
 }
 
-.diff-table .diff-line .line-num.range-selected {
-  color: var(--text-1);
+.diff-line:not(.is-editing):hover > td.range-selected {
+  background-image:
+    linear-gradient(var(--diff-row-hover), var(--diff-row-hover)),
+    linear-gradient(var(--diff-range-wash), var(--diff-range-wash));
+}
+
+.diff-table .diff-line td.line-action.range-selected {
+  box-shadow: inset 3px 0 0 var(--diff-range-edge);
 }
 
 /* Line types */
@@ -3093,10 +3151,45 @@ button.file-action-btn.has-file-comments {
 }
 
 /* === Side-by-side (split) diff layout === */
-/* Columns: [action, num, content] × 2. Equal-width content columns with a
-   center divider; old/deletions on the left, new/additions on the right. */
+/* Columns: [action, num, content] × 2, old/deletions on the left and
+   new/additions on the right. A fixed layout over the colgroup DiffViewer
+   renders: the gutters take fixed widths and the two content columns split
+   the rest exactly, so both halves always fill the body and are always fully
+   on screen. Long lines wrap within their half (indentation kept) instead of
+   scrolling the table sideways. */
+.diff-table-split {
+  /* Room for the widest line number in the file (--line-num-digits), and
+     for a comment count beside it once the file has line comments */
+  --split-num-width: max(
+    40px,
+    calc(
+      var(--line-num-digits, 3) * 1ch + 12px + var(--line-num-indicator, 0px)
+    )
+  );
+  width: 100%;
+  table-layout: fixed;
+}
+
+.diff-table-split.has-line-comments {
+  --line-num-indicator: 21px;
+}
+
+.diff-table-split .split-col-action {
+  width: 28px;
+}
+
+.diff-table-split .split-col-num {
+  width: var(--split-num-width);
+}
+
+.diff-table-split .split-col-content {
+  width: calc(50% - 28px - var(--split-num-width));
+}
+
 .diff-table-split .line-content {
-  width: 50%;
+  width: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 /* No sticky line gutters in split — two gutters mid-table would overlap. */
@@ -3105,9 +3198,17 @@ button.file-action-btn.has-file-comments {
   position: static;
 }
 
-/* Center divider before the right (new) side's gutter. */
+/* Center divider before the right (new) side's gutter, drawn inside the
+   cell so it takes no width from either half; a range's edge on that side
+   sits just inside it */
 .diff-table-split tr > td:nth-child(4) {
-  border-left: 1px solid var(--border-2);
+  box-shadow: inset 1px 0 0 var(--border-2);
+}
+
+.diff-table-split .diff-line > td.line-action.range-selected:nth-child(4) {
+  box-shadow:
+    inset 1px 0 0 var(--border-2),
+    inset 4px 0 0 var(--diff-range-edge);
 }
 
 /* Left side: deletions */
@@ -3209,8 +3310,10 @@ button.file-action-btn.has-file-comments {
   position: relative;
 }
 
-/* Floating hunk actions: surface pill, shown with its hunk */
+/* Floating hunk actions: surface pill, shown with its hunk, centered on the
+   hunk's last changed line at the visible right edge */
 .hunk-action-pill {
+  --pill-shift-y: -50%;
   position: absolute;
   right: calc(
     var(--scroll-width, 0px) - var(--scroll-x, 0px) - var(--body-width, 0px) +
@@ -3227,17 +3330,26 @@ button.file-action-btn.has-file-comments {
   border: 1px solid var(--pill-border);
   box-shadow: var(--pill-shadow);
   opacity: 0;
-  transform: translateY(-50%) scale(0.96);
+  transform: translateY(var(--pill-shift-y)) scale(0.96);
   pointer-events: none;
   transition:
     opacity var(--motion-fast) var(--ease),
     transform var(--motion-fast) var(--ease);
 }
 
+/* On the table's last row a centered pill (taller than the row) would hang
+   past the body and make it scroll on the wheel: there it rests on the
+   row's bottom edge, still centered on a row tall enough (a wrapped one) */
+.diff-table > tbody:last-child > tr:last-child .hunk-action-pill {
+  --pill-shift-y: 0px;
+  top: auto;
+  bottom: max(0px, calc(50% - 18px));
+}
+
 .hunk-tbody:hover .hunk-action-pill,
-.hunk-tbody:focus-within .hunk-action-pill {
+.hunk-tbody:has(:focus-visible) .hunk-action-pill {
   opacity: 1;
-  transform: translateY(-50%);
+  transform: translateY(var(--pill-shift-y));
   pointer-events: auto;
   transition-timing-function: var(--ease-out);
 }
@@ -3295,7 +3407,7 @@ button.file-action-btn.has-file-comments {
   }
 
   .hunk-action-pill {
-    transform: translateY(-50%);
+    transform: translateY(var(--pill-shift-y));
   }
 
   .hunk-action-btn:active svg {
@@ -3353,29 +3465,25 @@ button.file-action-btn.has-file-comments {
   transform: translateX(var(--scroll-x, 0px));
 }
 
-/* Split view: a card sits over its line's half and is as wide as the
-   visible part of that half allows. DiffViewer works out where the right
-   half starts on screen (--split-right-start, following sideways scroll).
-   Where the room is under 320px the card keeps 320px and slides left to stay
-   in view, its pointer still over the half (see the pointer below); where it
-   would then cross the other half's card on the same row, DiffViewer steps
-   it down (--pair-shift). */
+/* Split view: a card sits over its line's half and is as wide as that half
+   allows. The halves are equal and never scroll sideways, so the new (right)
+   half starts at the middle of the body. Where the room is under 320px the
+   card keeps 320px and slides left to stay in view, its pointer still over
+   the half (see the pointer below); where it would then cross the other
+   half's card on the same row, DiffViewer steps it down (--pair-shift). */
 .comment-form-row.is-left-half,
 .comment-row.is-left-half {
   --half-start: 0px;
-  --half-room: calc(var(--split-right-start, 100vw) - 76px);
 }
 
 .comment-form-row.is-right-half,
 .comment-row.is-right-half {
-  --half-start: var(--split-right-start, 0px);
-  --half-room: calc(
-    var(--body-width, 100vw) - var(--split-right-start, 0px) - 76px
-  );
+  --half-start: calc(var(--body-width, 100vw) / 2);
 }
 
 .comment-form-row:is(.is-left-half, .is-right-half),
 .comment-row:is(.is-left-half, .is-right-half) {
+  --half-room: calc(var(--body-width, 100vw) / 2 - 76px);
   --card-width: min(
     560px,
     max(var(--half-room), min(320px, calc(var(--body-width, 100vw) - 88px)))
@@ -3448,18 +3556,11 @@ button.file-action-btn.has-file-comments {
 }
 
 /* No pointer where there is nothing to point at: the card under a stacked
-   one already points at the line, a card stepped down below the other half's
-   would point into it, and a split half scrolled (nearly) out of view has no
-   line on screen */
+   one already points at the line, and a card stepped down below the other
+   half's would point into it */
 .comment-form-row.is-stacked .comment-form-input-wrap::before,
 .comment-row.is-stacked .comment-bubble::before,
 .comment-form-cell[data-paired]
-  :is(.comment-form-input-wrap, .comment-bubble)::before,
-.diff-file-body[data-left-half-off]
-  .is-left-half
-  :is(.comment-form-input-wrap, .comment-bubble)::before,
-.diff-file-body[data-right-half-off]
-  .is-right-half
   :is(.comment-form-input-wrap, .comment-bubble)::before {
   display: none;
 }
@@ -3842,11 +3943,15 @@ button.file-action-btn.has-file-comments {
 }
 
 /* === COMMENT DROPDOWN PANEL === */
+/* Hangs from its button, right edges aligned. Where that would run past the
+   window, useDismissablePopover slides it in (--popover-shift) to keep 12px
+   from either edge, and caps it at the room between them */
 .comments-dropdown {
   position: absolute;
   top: calc(100% + 8px);
   right: 0;
-  width: min(400px, calc(100vw - 24px));
+  width: min(400px, var(--popover-max-width, calc(100vw - 24px)));
+  translate: var(--popover-shift, 0px) 0;
   padding: 6px;
   font-family: var(--font-ui);
   font-size: var(--text-md);
@@ -3859,8 +3964,8 @@ button.file-action-btn.has-file-comments {
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-lg);
   z-index: 220;
-  /* Grows out of the header button it hangs from */
-  transform-origin: top right;
+  /* Grows out of the header button it hangs from, wherever it slid to */
+  transform-origin: calc(100% - var(--popover-shift, 0px)) top;
   animation: comments-panel-in var(--motion-base) var(--ease-out);
 }
 
@@ -6255,11 +6360,19 @@ body.is-resizing-sidebar * {
 
 /* Docked on wide screens: the review gives up the sheet's width (plus its
    12px inset and a 12px gap) rather than sliding under it, so nothing
-   focusable is hidden. The class is set by AppearancePanel while open. */
+   focusable is hidden. The class is set by AppearancePanel while open.
+   Side by side docks only from 1440px: below that its two halves would be
+   too narrow to judge a palette on, so the sheet floats over the review. */
 @media (min-width: 1200px) {
   .has-appearance-panel #layout,
   .has-appearance-panel .preview-standalone-main {
     margin-right: 416px;
+  }
+}
+
+@media (min-width: 1200px) and (max-width: 1439.98px) {
+  .has-appearance-panel #layout:has(.diff-table-split) {
+    margin-right: 0;
   }
 }
 
@@ -6332,10 +6445,30 @@ body.is-resizing-sidebar * {
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
+  /* A control focus scrolls into view keeps room for its focus ring */
+  scroll-padding-block: 12px;
   padding: 16px 20px 24px;
   display: flex;
   flex-direction: column;
   gap: 24px;
+}
+
+/* The radio behind a mode, theme card or font option covers its whole
+   label, unseen and on top of it: focus then scrolls the whole card into
+   view, not the 1px corner a visually hidden input would take up. Its label
+   isolates it, so nothing beside the label (a card's edit button) goes
+   under it. */
+.appearance-choice {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  border-radius: inherit;
+  opacity: 0;
+  appearance: none;
+  cursor: pointer;
 }
 
 .appearance-section {
@@ -6447,6 +6580,8 @@ body.is-resizing-sidebar * {
 /* Focus outlines the whole card (thumbnail, name and note); selection is the
    ring hugging the thumbnail plus the check, so the two never read alike */
 .theme-card-hit {
+  position: relative;
+  isolation: isolate;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -6715,6 +6850,7 @@ body.is-resizing-sidebar * {
 
 .font-option {
   position: relative;
+  isolation: isolate;
   display: flex;
   min-width: 0;
   border-radius: var(--radius-sm);

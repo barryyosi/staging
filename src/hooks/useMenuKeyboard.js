@@ -23,6 +23,40 @@ function initialMenuItem(root) {
   );
 }
 
+const endItem = (items, end) =>
+  end === 'last' ? items[items.length - 1] : items[0];
+
+// The end of the list a menu opened from its button's arrow keys lands on,
+// keyed by the button: set by handleMenuButtonKeyDown, read once as the menu
+// mounts
+const openingEnd = new WeakMap();
+
+// A menu button's own keys (the WAI-ARIA menu button pattern): ArrowDown
+// opens its menu on the first item, ArrowUp on the last. Enter and Space
+// already open it as a click does, on its usual item. `onToggle` is the
+// button's click handler. Use as the trigger's onKeyDown.
+export function handleMenuButtonKeyDown(event, { isOpen, onToggle }) {
+  if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  event.preventDefault();
+  const end = event.key === 'ArrowUp' ? 'last' : 'first';
+  if (isOpen) {
+    const menu = document.getElementById(
+      event.currentTarget.getAttribute('aria-controls'),
+    );
+    endItem(menuItems(menu), end)?.focus();
+    return;
+  }
+  openingEnd.set(event.currentTarget, end);
+  onToggle();
+}
+
+function takeOpeningEnd(trigger) {
+  const end = trigger && openingEnd.get(trigger);
+  if (trigger) openingEnd.delete(trigger);
+  return end;
+}
+
 // Focus handling for a popup that is mounted only while it is open and is
 // anchored to a trigger button: focus moves into it on open (`initialFocus`
 // picks where), Escape closes it and puts focus back on the trigger, and a
@@ -86,13 +120,19 @@ export function usePopupFocus({ popupRef, triggerRef, onClose, initialFocus }) {
 // everything usePopupFocus does. With a `filterRef` (a text input above the
 // items) focus starts in the filter, ArrowDown enters the list, ArrowUp from
 // the first item goes back, and typing from the list goes to the filter.
+// Opened from the button's arrow keys (handleMenuButtonKeyDown) it starts on
+// the first or last item instead, past the filter.
 // Spread the returned `onKeyDown` onto the popup's root element.
 export function useMenuKeyboard({ menuRef, triggerRef, onClose, filterRef }) {
   const close = usePopupFocus({
     popupRef: menuRef,
     triggerRef,
     onClose,
-    initialFocus: (popup) => filterRef?.current || initialMenuItem(popup),
+    initialFocus: (popup) => {
+      const end = takeOpeningEnd(triggerRef.current);
+      if (end) return endItem(menuItems(popup), end);
+      return filterRef?.current || initialMenuItem(popup);
+    },
   });
 
   const onKeyDown = useCallback(

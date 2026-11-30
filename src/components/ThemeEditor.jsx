@@ -99,12 +99,18 @@ function ThemeEditor({
     nameRef.current?.select();
   }, []);
 
-  // The draft owns the screen while it is edited, so the global t / T must
-  // not repaint over it. Taken in the capture phase, before the global
-  // handler (which skips a key that is already handled): t does nothing
-  // here, and T with unsaved changes brings focus back to the editor rather
-  // than closing the sheet and losing them.
+  // The draft owns the screen while it is edited, so the global t / T and
+  // the header's light/dark toggle must not repaint over it. Taken in the
+  // capture phase, before the global handler (which skips a key that is
+  // already handled) and before the toggle's own click handler: t does
+  // nothing here, and a click on the toggle, or T with unsaved changes,
+  // brings focus back to the editor rather than switching theme or closing
+  // the sheet and losing the draft.
   useEffect(() => {
+    const returnFocus = () => {
+      const last = lastFocusRef.current;
+      (last?.isConnected ? last : nameRef.current)?.focus();
+    };
     function onKeyDown(event) {
       if (event.ctrlKey || event.metaKey || event.altKey) return;
       if (isTypingTarget(event.target)) return;
@@ -112,12 +118,21 @@ function ThemeEditor({
         event.preventDefault();
       } else if (event.key === 'T' && event.shiftKey && dirtyRef.current) {
         event.preventDefault();
-        const last = lastFocusRef.current;
-        (last?.isConnected ? last : nameRef.current)?.focus();
+        returnFocus();
       }
     }
+    function onClick(event) {
+      if (!event.target.closest?.('[data-appearance-toggle]')) return;
+      event.preventDefault();
+      event.stopPropagation();
+      returnFocus();
+    }
     document.addEventListener('keydown', onKeyDown, true);
-    return () => document.removeEventListener('keydown', onKeyDown, true);
+    document.addEventListener('click', onClick, true);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown, true);
+      document.removeEventListener('click', onClick, true);
+    };
   }, []);
 
   useEffect(() => {

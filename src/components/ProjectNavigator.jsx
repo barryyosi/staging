@@ -7,7 +7,10 @@ import {
   ChevronDown,
   ExternalLink,
 } from 'lucide-react';
-import { useMenuKeyboard } from '../hooks/useMenuKeyboard';
+import {
+  handleMenuButtonKeyDown,
+  useMenuKeyboard,
+} from '../hooks/useMenuKeyboard';
 
 const PROJECT_DROPDOWN_ID = 'project-dropdown';
 const WORKTREE_DROPDOWN_ID = 'worktree-dropdown';
@@ -327,6 +330,9 @@ function NavSegment({
       aria-controls={open ? menuId : undefined}
       title={title}
       onClick={onToggle}
+      onKeyDown={(event) =>
+        handleMenuButtonKeyDown(event, { isOpen: open, onToggle })
+      }
       type="button"
     >
       {children}

@@ -43,6 +43,7 @@ const AppearancePanel = lazy(() => import('./components/AppearancePanel'));
 
 const SIDEBAR_MIN_WIDTH = 180;
 const SIDEBAR_MAX_WIDTH = 420;
+const SIDEBAR_MAX_SHARE = 0.32;
 const LEGACY_SIDEBAR_DEFAULT_WIDTH = 240;
 const SIDEBAR_DEFAULT_WIDTH = 300;
 const SIDEBAR_STORAGE_KEY = 'staging-sidebar-width';
@@ -50,6 +51,9 @@ const SIDEBAR_WIDTH_VERSION_KEY = 'staging-sidebar-width-version';
 const SIDEBAR_WIDTH_VERSION = '2';
 const DIFF_PAGE_SIZE = 40;
 const FILE_JUMP_LIMIT = 1;
+// A file jump that never lands (it had nowhere to go, or the reader scrolled
+// away) stops counting as in flight after this
+const JUMP_SETTLE_FALLBACK_MS = 1500;
 
 function clampWidth(width, min, max) {
   return Math.min(max, Math.max(min, width));
@@ -57,6 +61,13 @@ function clampWidth(width, min, max) {
 
 function clampSidebarWidth(width) {
   return clampWidth(width, SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH);
+}
+
+// The widest the sidebar may show beside the diff: a share of the room the
+// review has (the window, less a docked panel), so the diff keeps most of it
+// on a narrow window. The saved width is kept and comes back as it grows.
+function sidebarMaxWidthFor(layoutWidth) {
+  return clampSidebarWidth(Math.floor(layoutWidth * SIDEBAR_MAX_SHARE));
 }
 
 function getInitialSidebarWidth() {
@@ -218,6 +229,11 @@ export default function App() {
   const [nextOffset, setNextOffset] = useState(0);
   const [isSwitchingProject, setIsSwitchingProject] = useState(false);
   const [sidebarWidth, setSidebarWidth] = useState(getInitialSidebarWidth);
+  const [layoutWidth, setLayoutWidth] = useState(() =>
+    typeof window === 'undefined' ? Infinity : window.innerWidth,
+  );
+  const sidebarMaxWidth = sidebarMaxWidthFor(layoutWidth);
+  const shownSidebarWidth = Math.min(sidebarWidth, sidebarMaxWidth);
   const [isResizingSidebar, setIsResizingSidebar] = useState(false);
   const [globalCollapsed, setGlobalCollapsed] = useState(false);
   const [collapseVersion, setCollapseVersion] = useState(0);
@@ -252,6 +268,7 @@ export default function App() {
   // Refs for sidebar resize optimization
   const layoutRef = useRef(null);
   const sidebarWidthRef = useRef(sidebarWidth);
+  const sidebarMaxWidthRef = useRef(sidebarMaxWidth);
   const sidebarPreviewWidthRef = useRef(sidebarWidth);
   const resizeGuideRef = useRef(null);
   const resizeGuideRafRef = useRef(0);
@@ -607,6 +624,21 @@ export default function App() {
     localStorage.setItem(SIDEBAR_WIDTH_VERSION_KEY, SIDEBAR_WIDTH_VERSION);
   }, [sidebarWidth]);
 
+  // The room the review has, for the sidebar's share of it
+  useEffect(() => {
+    const layout = layoutRef.current;
+    if (!layout) return;
+    const ro = new ResizeObserver(([entry]) => {
+      setLayoutWidth(Math.round(entry.contentRect.width));
+    });
+    ro.observe(layout);
+    return () => ro.disconnect();
+  }, []);
+
+  useEffect(() => {
+    sidebarMaxWidthRef.current = sidebarMaxWidth;
+  }, [sidebarMaxWidth]);
+
   useEffect(
     () => () => {
       document.body.classList.remove('is-resizing-sidebar');
@@ -718,13 +750,55 @@ export default function App() {
       }
     }
 
-    function scrollToAdjacentFile(direction) {
-      const files = Array.from(document.querySelectorAll('.diff-file'));
-      if (files.length === 0) return;
+    // While a smooth jump is still travelling, the scroll position is
+    // somewhere in between: presses made meanwhile (j j j) step on from the
+    // file it is heading to, so they add up. Cleared once the scroll ends
+    // with that file in place (an earlier jump's scrollend can arrive after
+    // the next jump has started).
+    let jumpTarget = null;
+    let jumpTimer = null;
+
+    function clearJumpTarget() {
+      jumpTarget = null;
+      if (jumpTimer) clearTimeout(jumpTimer);
+      jumpTimer = null;
+    }
+
+    function handleScrollEnd() {
+      if (jumpTarget && hasLanded(jumpTarget)) clearJumpTarget();
+    }
+
+    // At its scroll margin below the header, or as close as the page goes
+    function hasLanded(file) {
+      const landing = parseFloat(getComputedStyle(file).scrollMarginTop) || 0;
+      const top = file.getBoundingClientRect().top;
+      const maxScroll =
+        document.documentElement.scrollHeight - window.innerHeight;
+      return (
+        Math.abs(top - landing) < 2 ||
+        (top > landing && window.scrollY >= maxScroll - 1) ||
+        (top < landing && window.scrollY <= 0)
+      );
+    }
+
+    function jumpToFile(file) {
+      const behavior = scrollBehavior();
+      clearJumpTarget();
+      if (behavior === 'smooth') {
+        jumpTarget = file;
+        // Covers a jump with nowhere to go (no scrollend), one the reader
+        // scrolled away from, and browsers without the event
+        jumpTimer = setTimeout(clearJumpTarget, JUMP_SETTLE_FALLBACK_MS);
+      }
+      file.scrollIntoView({ behavior, block: 'start' });
+    }
+
+    function currentFileIndex(files) {
+      const pending = jumpTarget ? files.indexOf(jumpTarget) : -1;
+      if (pending >= 0) return pending;
 
       const headerHeight = appHeaderHeight();
       const scrollY = window.scrollY;
-
       let currentIndex = -1;
       for (let i = 0; i < files.length; i++) {
         const rect = files[i].getBoundingClientRect();
@@ -735,73 +809,52 @@ export default function App() {
           break;
         }
       }
+      return currentIndex;
+    }
 
-      let targetIndex;
-      if (direction === 'next') {
-        targetIndex = Math.min(currentIndex + 1, files.length - 1);
-      } else {
-        targetIndex = Math.max(currentIndex - 1, 0);
-      }
+    function scrollToAdjacentFile(direction) {
+      const files = Array.from(document.querySelectorAll('.diff-file'));
+      if (files.length === 0) return;
 
-      if (targetIndex >= 0 && targetIndex < files.length) {
-        files[targetIndex].scrollIntoView({
-          behavior: scrollBehavior(),
-          block: 'start',
-        });
-      }
+      const currentIndex = currentFileIndex(files);
+      const targetIndex =
+        direction === 'next'
+          ? Math.min(currentIndex + 1, files.length - 1)
+          : Math.max(currentIndex - 1, 0);
+      jumpToFile(files[targetIndex]);
     }
 
     function scrollToFile(position) {
       const files = Array.from(document.querySelectorAll('.diff-file'));
       if (files.length === 0) return;
 
-      const target = position === 'first' ? files[0] : files[files.length - 1];
-      target.scrollIntoView({ behavior: scrollBehavior(), block: 'start' });
+      jumpToFile(position === 'first' ? files[0] : files[files.length - 1]);
     }
 
     function toggleCurrentFileCollapse() {
       const files = Array.from(document.querySelectorAll('.diff-file'));
       if (files.length === 0) return;
 
-      const headerHeight = appHeaderHeight();
-      const scrollY = window.scrollY;
-      const viewportCenter = scrollY + window.innerHeight / 2;
-
-      let currentFile = null;
-      for (const file of files) {
-        const rect = file.getBoundingClientRect();
-        const top = rect.top + scrollY;
-        const bottom = top + rect.height;
-        if (top <= viewportCenter && viewportCenter <= bottom) {
-          currentFile = file;
-          break;
-        }
-      }
-
-      if (!currentFile) {
-        for (let i = 0; i < files.length; i++) {
-          const rect = files[i].getBoundingClientRect();
-          const top = rect.top + scrollY - headerHeight;
-          if (top <= scrollY + 10) {
-            currentFile = files[i];
-          } else {
-            break;
-          }
-        }
-      }
-
-      if (currentFile) {
-        const collapseBtn = currentFile.querySelector('.file-action-collapse');
-        if (collapseBtn) {
-          collapseBtn.click();
-        }
-      }
+      // Right after a jump, the file being jumped to; else the one across
+      // the middle of the window, else the one at its top
+      const viewportCenter = window.innerHeight / 2;
+      const currentFile =
+        (files.includes(jumpTarget) && jumpTarget) ||
+        files.find((file) => {
+          const rect = file.getBoundingClientRect();
+          return rect.top <= viewportCenter && viewportCenter <= rect.bottom;
+        }) ||
+        files[currentFileIndex(files)];
+      currentFile?.querySelector('.file-action-collapse')?.click();
     }
 
     document.addEventListener('keydown', handleKeyDown);
+    document.addEventListener('scrollend', handleScrollEnd);
     return () => {
       document.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('scrollend', handleScrollEnd);
       if (ggTimer) clearTimeout(ggTimer);
+      clearJumpTarget();
     };
   }, [showCommitModal, showShortcutsModal, activeForm, editingComment]);
 
@@ -1753,7 +1806,10 @@ export default function App() {
   const handleSidebarResizeStart = useCallback((event) => {
     event.preventDefault();
     const startX = event.clientX;
-    const startWidth = sidebarWidthRef.current;
+    const startWidth = Math.min(
+      sidebarWidthRef.current,
+      sidebarMaxWidthRef.current,
+    );
     sidebarPreviewWidthRef.current = startWidth;
 
     const drawGuide = () => {
@@ -1769,8 +1825,10 @@ export default function App() {
     drawGuide();
 
     const handlePointerMove = (moveEvent) => {
-      const nextWidth = clampSidebarWidth(
+      const nextWidth = clampWidth(
         startWidth + moveEvent.clientX - startX,
+        SIDEBAR_MIN_WIDTH,
+        sidebarMaxWidthRef.current,
       );
       sidebarPreviewWidthRef.current = nextWidth;
       if (!resizeGuideRafRef.current) {
@@ -1788,7 +1846,10 @@ export default function App() {
         cancelAnimationFrame(resizeGuideRafRef.current);
         resizeGuideRafRef.current = 0;
       }
+      // A press that did not move keeps the saved width, which may be wider
+      // than this window shows
       const finalWidth = sidebarPreviewWidthRef.current;
+      if (finalWidth === startWidth) return;
       sidebarWidthRef.current = finalWidth;
       setSidebarWidth(finalWidth);
     };
@@ -1806,7 +1867,12 @@ export default function App() {
     const delta = event.shiftKey ? 32 : 16;
     const direction = event.key === 'ArrowRight' ? 1 : -1;
     setSidebarWidth((current) => {
-      const next = clampSidebarWidth(current + direction * delta);
+      const max = sidebarMaxWidthRef.current;
+      const next = clampWidth(
+        Math.min(current, max) + direction * delta,
+        SIDEBAR_MIN_WIDTH,
+        max,
+      );
       sidebarWidthRef.current = next;
       return next;
     });
@@ -1979,7 +2045,7 @@ export default function App() {
       <div
         id="layout"
         ref={layoutRef}
-        style={{ '--sidebar-width': `${sidebarWidth}px` }}
+        style={{ '--sidebar-width': `${shownSidebarWidth}px` }}
       >
         <FileSidebar
           files={fileSummaries}
@@ -1999,8 +2065,8 @@ export default function App() {
           aria-label="Resize file sidebar"
           aria-orientation="vertical"
           aria-valuemin={SIDEBAR_MIN_WIDTH}
-          aria-valuemax={SIDEBAR_MAX_WIDTH}
-          aria-valuenow={sidebarWidth}
+          aria-valuemax={sidebarMaxWidth}
+          aria-valuenow={shownSidebarWidth}
           tabIndex={0}
           onPointerDown={handleSidebarResizeStart}
           onKeyDown={handleSidebarResizeKeyDown}

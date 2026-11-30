@@ -11,15 +11,18 @@
  * appearance panel's preview cards) paints with its own theme in place.
  *
  * The ids here must match THEMES in src/utils/appearance.js. Every built-in
- * palette is checked by tests/theme-contrast-verify.js: AA contrast, and
- * enough distance between the selection, the accent and the syntax colors
- * on one side and the added/removed colors on the other.
+ * palette is checked by tests/theme-contrast-verify.js: AA contrast, enough
+ * distance between the selection, the accent and the syntax colors on one
+ * side and the added/removed colors on the other, between the modified color
+ * and both the accent and the removed color, and a selected fill that
+ * visibly carries the accent.
  */
 
 /* --- Scheme parameters: how strongly tints and shadows read ---
-   Wrapped in :where() so a theme block can tune one for its palette */
-:root:where([data-scheme='light']),
-.theme-scope:where([data-scheme='light']) {
+   The same for every theme of a scheme. A custom theme copies only seeds, so
+   a built-in theme that overrode one would look different once copied. */
+:root[data-scheme='light'],
+.theme-scope[data-scheme='light'] {
   color-scheme: light;
   --tint-diff: 12%;
   --tint-diff-strong: 24%;
@@ -44,8 +47,8 @@
     color-mix(in srgb, var(--c-shadow) 22%, transparent);
 }
 
-:root:where([data-scheme='dark']),
-.theme-scope:where([data-scheme='dark']) {
+:root[data-scheme='dark'],
+.theme-scope[data-scheme='dark'] {
   color-scheme: dark;
   --tint-diff: 17%;
   --tint-diff-strong: 32%;
@@ -219,7 +222,7 @@
   --hljs-punctuation: var(--c-syn-punct);
 }
 
-/* --- Built-in themes: seeds (and, rarely, a scheme parameter) --- */
+/* --- Built-in themes: seeds only, the same set a custom theme carries --- */
 /* Daylight (light) */
 [data-theme='daylight'] {
   --c-bg: #f4f5f7;
@@ -367,20 +370,18 @@
 
 /* Classic Light (light) */
 [data-theme='classic-light'] {
-  /* The usual share of a near-black accent makes a mid-gray selected row */
-  --tint-selected: 12%;
   --c-bg: #f8f9fa;
   --c-surface: #ffffff;
   --c-text: #1a1a1a;
-  --c-muted: #4a545f;
-  --c-subtle: #505963;
+  --c-muted: #434c56;
+  --c-subtle: #4c545e;
   --c-border: #d0d7de;
   --c-accent: #111111;
   --c-accent-text: #111111;
   --c-on-accent: #ffffff;
   --c-add: #065f46;
   --c-del: #991b1b;
-  --c-warn: #92400e;
+  --c-warn: #8a5a00;
   --c-info: #0c4a6e;
   --c-syn-keyword: #7340d0;
   --c-syn-string: #0a3069;
@@ -433,12 +434,12 @@
   --c-muted: #c8b6a8;
   --c-subtle: #b19f93;
   --c-border: #3a2d27;
-  --c-accent: #faab3f;
-  --c-accent-text: #fbb961;
+  --c-accent: #f7a23d;
+  --c-accent-text: #fbae5a;
   --c-on-accent: #1d0d03;
   --c-add: #6ed889;
   --c-del: #fc7694;
-  --c-warn: #f2d062;
+  --c-warn: #f6e676;
   --c-info: #7fbcff;
   --c-syn-keyword: #ffa746;
   --c-syn-string: #e6c27f;
@@ -454,19 +455,22 @@
   --c-syn-punct: #dccfc4;
 }
 
-/* Tidepool (dark) */
+/* Tidepool (dark). The teal lives mostly in the canvas and borders: coral is
+   teal's opposite, so over a strongly teal surface the selected row's coral
+   tint cancels out to a gray taupe. Removed leans magenta to stay clear of
+   that coral fill. */
 [data-theme='tidepool'] {
   --c-bg: #061316;
-  --c-surface: #0b1c20;
+  --c-surface: #10191c;
   --c-text: #e3f4f2;
   --c-muted: #9fc0bd;
   --c-subtle: #87aca8;
   --c-border: #1d3a3f;
-  --c-accent: #ff8f4b;
-  --c-accent-text: #fe9b61;
+  --c-accent: #fc6817;
+  --c-accent-text: #fd7b42;
   --c-on-accent: #200805;
   --c-add: #5ee39b;
-  --c-del: #f17dc0;
+  --c-del: #e576cb;
   --c-warn: #ffd166;
   --c-info: #5cc8ff;
   --c-syn-keyword: #ffa085;
@@ -520,12 +524,12 @@
   --c-muted: #e2e2e2;
   --c-subtle: #c6c6c6;
   --c-border: #8a8a8a;
-  --c-accent: #ffd60a;
-  --c-accent-text: #ffd60a;
+  --c-accent: #ffe60a;
+  --c-accent-text: #ffe60a;
   --c-on-accent: #000000;
   --c-add: #4dff88;
   --c-del: #ff7070;
-  --c-warn: #ffb020;
+  --c-warn: #ffa424;
   --c-info: #6cb6ff;
   --c-syn-keyword: #ff8ad8;
   --c-syn-string: #8ff4e0;

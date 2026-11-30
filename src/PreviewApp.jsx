@@ -13,6 +13,7 @@ import AppearanceButtons from './components/AppearanceButtons';
 import AppearancePanel from './components/AppearancePanel';
 import { useComments } from './hooks/useComments';
 import { useDismissablePopover } from './hooks/useDismissablePopover';
+import { handleMenuButtonKeyDown } from './hooks/useMenuKeyboard';
 import PreviewBody from './components/PreviewBody';
 import FileEditor from './components/FileEditor';
 import CommentPanel from './components/CommentPanel';
@@ -76,9 +77,11 @@ export default function PreviewApp({ preview, config }) {
     isOpen: commentsOpen,
     close: closeComments,
     toggle: toggleComments,
+    onKeyDown: handleCommentsKeyDown,
   } = useDismissablePopover({
     wrapRef: commentsWrapRef,
     triggerRef: commentsButtonRef,
+    keepInWindow: true,
   });
 
   // t / T, as advertised by the header buttons (same keys as the review)
@@ -324,6 +327,11 @@ export default function PreviewApp({ preview, config }) {
     toggleComments();
   }, [toggleComments]);
 
+  const handleTogglePicker = useCallback(() => {
+    closeComments(false);
+    setPickerOpen((prev) => !prev);
+  }, [closeComments]);
+
   const handleToggleMedium = useCallback(
     (id) => {
       const next = selectedMediums.includes(id)
@@ -500,7 +508,11 @@ export default function PreviewApp({ preview, config }) {
             onOpenAppearance={() => setAppearanceOpen((open) => !open)}
             appearanceOpen={appearanceOpen}
           />
-          <div className="comments-dropdown-wrap" ref={commentsWrapRef}>
+          <div
+            className="comments-dropdown-wrap"
+            ref={commentsWrapRef}
+            onKeyDown={handleCommentsKeyDown}
+          >
             <button
               ref={commentsButtonRef}
               className={`btn-comments icon-btn${commentsOpen ? ' is-open' : ''}`}
@@ -563,10 +575,13 @@ export default function PreviewApp({ preview, config }) {
                 id="send-medium-picker-trigger"
                 className={`btn btn-secondary header-action-btn split-btn-caret${canSend ? ' is-ready' : ''}`}
                 disabled={!canSend}
-                onClick={() => {
-                  closeComments(false);
-                  setPickerOpen((prev) => !prev);
-                }}
+                onClick={handleTogglePicker}
+                onKeyDown={(event) =>
+                  handleMenuButtonKeyDown(event, {
+                    isOpen: pickerOpen,
+                    onToggle: handleTogglePicker,
+                  })
+                }
                 aria-label="Choose send mediums"
                 aria-haspopup="menu"
                 aria-expanded={pickerOpen}

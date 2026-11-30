@@ -1,12 +1,29 @@
 import { useEffect, useRef } from 'react';
 import { originFromEvent } from '../utils/appearance';
 
+// Inputs that take no typed text: letter keys stay free for the shortcuts
+// while one of these has focus. Any other type (text, search, url, email,
+// tel, password, number, the date fields; a missing or unknown type reads
+// as text) is a text field.
+const NON_TEXT_INPUTS = new Set([
+  'button',
+  'checkbox',
+  'color',
+  'file',
+  'hidden',
+  'image',
+  'radio',
+  'range',
+  'reset',
+  'submit',
+]);
+
 // Keys typed into a text field, a list box or an editable region belong to
 // that control (a select's type-ahead included), never to a global shortcut
 export function isTypingTarget(target) {
   if (!(target instanceof HTMLElement)) return false;
+  if (target.tagName === 'INPUT') return !NON_TEXT_INPUTS.has(target.type);
   return (
-    target.tagName === 'INPUT' ||
     target.tagName === 'TEXTAREA' ||
     target.tagName === 'SELECT' ||
     target.isContentEditable

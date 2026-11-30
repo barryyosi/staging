@@ -1,10 +1,13 @@
 // Checks every built-in theme in src/themes.css: WCAG AA contrast on the
 // pairs the app actually paints (text on surfaces and on the selected row,
 // syntax on diff rows, labels on the accent), that the colors which carry
-// meaning stay apart (selection and accent vs added/removed, syntax vs
-// added/removed), that theme and font ids agree between the CSS and the
-// catalog in src/utils/appearance.js, and that the saved appearance is
-// injected into index.html without a way to break out of its script tag.
+// meaning stay apart (selection and accent vs added/removed, accent vs
+// modified, modified vs removed, syntax vs added/removed), that the selected
+// fill visibly carries the accent, that a theme is seeds only (what a
+// custom theme copies from it), that theme and font ids agree between the
+// CSS and the catalog in src/utils/appearance.js, and that the saved
+// appearance is injected into index.html without a way to break out of its
+// script tag.
 // Run with: node tests/theme-contrast-verify.js
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -14,6 +17,8 @@ import {
   THEMES,
   UI_FONTS,
   CODE_FONTS,
+  SEED_FIELDS,
+  SYNTAX_FIELDS,
   normalizeAppearance,
 } from '../src/utils/appearance.js';
 import { injectAppearance } from '../lib/server.js';
@@ -39,15 +44,23 @@ function readBlock(selector) {
 
 // The derived tokens are evaluated from their declarations in themes.css
 // (color-mix in oklab over var() references), so these checks follow any
-// change to a formula instead of repeating it. A name resolves the way the
-// cascade does: the theme block first (the scheme blocks sit in :where(), so
-// a theme can tune a scheme parameter), then the scheme block, then the
-// derived block.
+// change to a formula instead of repeating it. A name resolves to the theme's
+// seed, then the scheme block, then the derived block.
 const derived = readBlock(':root,\n.theme-scope {');
 const schemes = {
-  light: readBlock(`.theme-scope:where([data-scheme='light'])`),
-  dark: readBlock(`.theme-scope:where([data-scheme='dark'])`),
+  light: readBlock(`.theme-scope[data-scheme='light']`),
+  dark: readBlock(`.theme-scope[data-scheme='dark']`),
 };
+
+// "Make your own" copies a theme's seeds and nothing else (readThemeSeeds in
+// src/utils/appearance.js), so a built-in that declared anything more, or
+// left a seed out, would look different once copied
+const COPIED_SEEDS = [
+  ...SEED_FIELDS.map((f) => f.key),
+  ...SYNTAX_FIELDS.map((f) => f.key),
+  'accent-text',
+  'on-accent',
+].map((key) => `c-${key}`);
 
 // Splits "a, b(c, d), e" at its top-level separators
 function splitTopLevel(text, separator) {
@@ -116,14 +129,44 @@ function deltaE(a, b) {
   return 100 * Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]);
 }
 
+// How much of a fill's color runs along the accent's hue (× 100, the units
+// of deltaE); null for an accent without a hue (a gray or near-black one)
+function accentTint(fill, accent) {
+  const [, a, b] = oklab(accent);
+  const chroma = Math.hypot(a, b);
+  if (chroma < 0.05) return null;
+  const [, x, y] = oklab(fill);
+  return (100 * (x * a + y * b)) / chroma;
+}
+
+// The selected row is an accent-tinted fill, so it has to carry the accent
+// visibly: at least this much of its color along the accent's hue (about 2
+// is the smallest difference people notice). Tidepool's coral over a teal
+// surface cancelled out to 1.3 and then 2.1, a gray taupe that did not read
+// as coral; the built-ins now reach 2.3.
+const SELECTED_ACCENT_TINT = 2.2;
+
 // Minimum distances between colors that must never be mistaken for each
 // other. The selected-row fill and a diff row tint are both faint washes, so
 // 5 already reads as a different color there; the accent and syntax colors
 // are full-strength text and fills, which need more room. Palettes where
 // selection read as "removed" sat at 1-2 (fill) and 7-10 (accent), and
 // syntax that looked added or removed at 0-5; the built-ins now clear
-// 5.3, 16.5 and 10.5.
-const SEPARATION = { selectedFill: 5, accent: 15, syntax: 10 };
+// 5.3, 16.2 and 10.5. The accent (Send button, selected row, focus ring)
+// and the modified color (Modified chip, file dots) are both full-strength
+// too: Ember and Void had them at 8.6 and 9.4, where the two read as one
+// amber, so they get the accent's room; the built-ins now clear 15.4.
+// A sidebar file's status dot is small and only its color tells modified
+// from removed: Classic Light had the two at 6.7, where its brown and red
+// dots looked alike, so they get the syntax colors' room; the built-ins now
+// clear 11.5.
+const SEPARATION = {
+  selectedFill: 5,
+  accent: 15,
+  modified: 15,
+  modifiedRemoved: 10,
+  syntax: 10,
+};
 
 const SYNTAX = [
   'keyword',
@@ -151,6 +194,11 @@ function check(themeId, label, value, min, unit) {
 
 for (const theme of THEMES) {
   const seeds = readBlock(`[data-theme='${theme.id}']`);
+  assert.deepEqual(
+    Object.keys(seeds).sort(),
+    [...COPIED_SEEDS].sort(),
+    `${theme.id} must declare exactly the seeds a custom theme copies`,
+  );
   const token = tokensFor(seeds, theme.scheme);
 
   const surface = token('bg-surface');
@@ -213,11 +261,14 @@ for (const theme of THEMES) {
   const add = token('add-text');
   const del = token('del-text');
   const accent = token('accent');
+  const modified = token('status-modified-text');
   const apart = [
     ['selected / added row', selected, addBg, SEPARATION.selectedFill],
     ['selected / removed row', selected, delBg, SEPARATION.selectedFill],
     ['accent / added', accent, add, SEPARATION.accent],
     ['accent / removed', accent, del, SEPARATION.accent],
+    ['accent / modified', accent, modified, SEPARATION.modified],
+    ['modified / removed', modified, del, SEPARATION.modifiedRemoved],
     ...SYNTAX.flatMap((k) => [
       [`${k} / added`, seeds[`c-syn-${k}`], add, SEPARATION.syntax],
       [`${k} / removed`, seeds[`c-syn-${k}`], del, SEPARATION.syntax],
@@ -225,6 +276,11 @@ for (const theme of THEMES) {
   ];
   for (const [label, a, b, min] of apart) {
     check(theme.id, `distance ${label}`, deltaE(a, b), min, ' ΔE');
+  }
+
+  const tint = accentTint(selected, accent);
+  if (tint !== null) {
+    check(theme.id, 'accent tint of selected', tint, SELECTED_ACCENT_TINT, '');
   }
 }
 assert.equal(failures, 0, `${failures} theme check(s) failed`);

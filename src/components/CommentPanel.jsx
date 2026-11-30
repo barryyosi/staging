@@ -1,10 +1,19 @@
 import { useState, useRef, useEffect, useCallback, memo } from 'react';
+import { flushSync } from 'react-dom';
 import { X, Quote, StickyNote, History, Check, Plus } from 'lucide-react';
 import KeyCombo from './KeyCombo';
 import { describeLines } from '../utils/format';
 import { slugify } from '../utils/escape';
 import { commentStatus } from '../utils/reviewStorage';
-import { scrollBehavior } from '../utils/scroll';
+import {
+  previewCommentTarget,
+  revealComment,
+  scrollBehavior,
+} from '../utils/scroll';
+
+// The control a keyboard user lands on once the note is no longer being
+// edited: the saved note, or the button that adds one
+const GENERAL_NOTE_ENTRY = '.general-note-card, .general-note-empty';
 
 function GeneralNoteSection({
   generalNote,
@@ -15,6 +24,7 @@ function GeneralNoteSection({
   onClear,
 }) {
   const [draft, setDraft] = useState(generalNote || '');
+  const sectionRef = useRef(null);
   const textareaRef = useRef(null);
 
   useEffect(() => {
@@ -26,20 +36,43 @@ function GeneralNoteSection({
     }
   }, [isEditing, generalNote]);
 
+  // Leaving the editor remounts this section (CommentPanel keys it by mode),
+  // so the next control is found through the list that holds it. Focus
+  // moves before the browser can drop it to the page, and stays in the
+  // popover, which remains open
+  const leaveEditor = (change) => {
+    const list = sectionRef.current?.parentElement;
+    flushSync(change);
+    list?.querySelector(GENERAL_NOTE_ENTRY)?.focus();
+  };
+
+  const save = () => leaveEditor(() => onSave(draft));
+  const cancel = () => leaveEditor(() => onToggleEdit(false));
+
+  // Dismissing the note swaps its card for the add button in place
+  const dismiss = () => {
+    const section = sectionRef.current;
+    flushSync(onClear);
+    section?.querySelector(GENERAL_NOTE_ENTRY)?.focus();
+  };
+
   function handleKeyDown(e) {
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && draft.trim()) {
       e.preventDefault();
-      onSave(draft);
+      save();
     }
+    // The editor is the topmost layer for this Escape: it closes the editor,
+    // not the popover around it
     if (e.key === 'Escape') {
+      e.preventDefault();
       e.stopPropagation();
-      onToggleEdit(false);
+      cancel();
     }
   }
 
   if (isEditing) {
     return (
-      <div className="general-note-section">
+      <div className="general-note-section" ref={sectionRef}>
         <div className="general-note-label">
           <StickyNote size={12} strokeWidth={1.5} />
           General note
@@ -62,14 +95,14 @@ function GeneralNoteSection({
             </span>
             <button
               className="btn btn-sm btn-secondary"
-              onClick={() => onToggleEdit(false)}
+              onClick={cancel}
               type="button"
             >
               Cancel
             </button>
             <button
               className="btn btn-sm btn-primary"
-              onClick={() => onSave(draft)}
+              onClick={save}
               disabled={!draft.trim()}
               type="button"
             >
@@ -83,7 +116,7 @@ function GeneralNoteSection({
 
   if (generalNote) {
     return (
-      <div className="general-note-section">
+      <div className="general-note-section" ref={sectionRef}>
         <div className="general-note-label">
           <StickyNote size={12} strokeWidth={1.5} />
           General note
@@ -100,6 +133,8 @@ function GeneralNoteSection({
           tabIndex={0}
           onClick={() => onToggleEdit(true)}
           onKeyDown={(e) => {
+            // The card's own keys; Enter on its dismiss button is the button's
+            if (e.target !== e.currentTarget) return;
             if (e.key !== 'Enter' && e.key !== ' ') return;
             e.preventDefault();
             onToggleEdit(true);
@@ -112,7 +147,7 @@ function GeneralNoteSection({
             title="Dismiss general note"
             onClick={(e) => {
               e.stopPropagation();
-              onClear();
+              dismiss();
             }}
           >
             <X size={14} strokeWidth={1.5} />
@@ -124,7 +159,7 @@ function GeneralNoteSection({
   }
 
   return (
-    <div className="general-note-section">
+    <div className="general-note-section" ref={sectionRef}>
       <button
         className="general-note-empty"
         onClick={() => onToggleEdit(true)}
@@ -249,68 +284,29 @@ function CommentPanel({
   onSaveGeneralNote,
   onClearGeneralNote,
 }) {
-  const scrollToComment = useCallback((comment) => {
-    if (comment.lineType === 'file') {
-      const el = document.querySelector(
-        `.file-comment-row[data-comment-id="${comment.id}"]`,
-      );
-      if (el)
-        el.scrollIntoView({ behavior: scrollBehavior(), block: 'center' });
-      return;
-    } else if (comment.lineType === 'preview') {
-      const mark = document.querySelector(
-        `mark.preview-highlight[data-comment-id="${comment.id}"]`,
-      );
-      if (mark) {
-        mark.scrollIntoView({ behavior: scrollBehavior(), block: 'center' });
+  // In the review, the comment's file card brings it into view, first
+  // expanding a collapsed body, switching to the view that shows it and
+  // opening its line's card (revealComment); a file not loaded yet is loaded
+  // and jumped to. The standalone preview has no cards: its comment is
+  // scrolled to directly.
+  const scrollToComment = useCallback(
+    (comment) => {
+      if (revealComment(comment)) return;
+      if (comment.lineType === 'preview') {
+        // Matched by property, so a path with a quote cannot break a selector
+        const container = [
+          ...document.querySelectorAll('.preview-container[data-file-path]'),
+        ].find((el) => el.dataset.filePath === comment.file);
+        previewCommentTarget(container, comment)?.scrollIntoView({
+          behavior: scrollBehavior(),
+          block: 'center',
+        });
         return;
       }
-      // Fallback: try the bubble
-      const bubble = document.querySelector(
-        `.preview-comment-bubble[data-comment-id="${comment.id}"]`,
-      );
-      if (bubble) {
-        bubble.scrollIntoView({ behavior: scrollBehavior(), block: 'center' });
-        return;
-      }
-      // Block comments without a highlight: scroll to the block itself.
-      // data-block-index is only unique within one preview, so scope the query
-      // to this comment's file — otherwise a file still showing its diff would
-      // resolve to a different file's block at the same index.
-      // Pre-existing limitation: this resolves nothing when the file is
-      // collapsed or showing the diff instead of the preview.
-      // Matched by property rather than an attribute selector so a path
-      // containing a quote or backslash can't throw a selector SyntaxError
-      const container = [
-        ...document.querySelectorAll('.preview-container[data-file-path]'),
-      ].find((el) => el.dataset.filePath === comment.file);
-      const block = container?.querySelector(
-        `.preview-block[data-block-index="${comment.blockIndex}"]`,
-      );
-      if (block)
-        block.scrollIntoView({ behavior: scrollBehavior(), block: 'center' });
-    } else {
-      const row = document.querySelector(
-        `.comment-row[data-comment-id="${comment.id}"]`,
-      );
-      if (row) {
-        row.scrollIntoView({ behavior: scrollBehavior(), block: 'center' });
-        return;
-      }
-      // Line numbers repeat across files, so look only inside this
-      // comment's file card (matched by property, as above)
-      const card = [...document.querySelectorAll('.diff-file')].find(
-        (el) => el.dataset.filePath === comment.file,
-      );
-      const toggle = card?.querySelector(
-        `.line-num[data-comment-line="${comment.line}"][data-comment-type="${comment.lineType}"] .line-num-comment-toggle`,
-      );
-      if (toggle instanceof HTMLButtonElement) {
-        toggle.scrollIntoView({ behavior: scrollBehavior(), block: 'center' });
-        if (!toggle.classList.contains('is-open')) toggle.click();
-      }
-    }
-  }, []);
+      onSelectFile?.(comment.file);
+    },
+    [onSelectFile],
+  );
 
   const handleCommentActivate = useCallback(
     (comment) => {

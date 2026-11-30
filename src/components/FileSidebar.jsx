@@ -18,7 +18,7 @@ import {
 } from 'lucide-react';
 import { buildFileTree, filterTree } from '../utils/fileTree';
 import { fuzzyFilterFiles, highlightMatch } from '../utils/fuzzySearch';
-import { scrollBehavior } from '../utils/scroll';
+import { scrollIntoViewWithin } from '../utils/scroll';
 
 const VIEW_STORAGE_KEY = 'staging-file-view';
 const SHOW_UNSTAGED_STORAGE_KEY = 'staging-show-unstaged';
@@ -58,6 +58,14 @@ function useJustReviewed(reviewedFiles, files) {
   }, [justReviewed]);
 
   return justReviewed;
+}
+
+// The list keeps the active file in view by scrolling itself only, never
+// the page (where the list sits above the diff, the page would jump up to
+// it as the reader scrolls on)
+function followActiveFile(item) {
+  const list = item?.closest('#file-list');
+  if (list) scrollIntoViewWithin(list, item);
 }
 
 function ReviewedCheck() {
@@ -283,12 +291,7 @@ function FlatFileList({
   const activeRef = useRef(null);
 
   useEffect(() => {
-    if (activeRef.current) {
-      activeRef.current.scrollIntoView({
-        block: 'nearest',
-        behavior: scrollBehavior(),
-      });
-    }
+    followActiveFile(activeRef.current);
   }, [activeFile]);
 
   if (searchQuery && filteredResults.length === 0) {
@@ -396,11 +399,8 @@ function FileTreeNode({
   const activeRef = useRef(null);
 
   useEffect(() => {
-    if (activeRef.current && node.isFile && node.path === activeFile) {
-      activeRef.current.scrollIntoView({
-        block: 'nearest',
-        behavior: scrollBehavior(),
-      });
+    if (node.isFile && node.path === activeFile) {
+      followActiveFile(activeRef.current);
     }
   }, [activeFile, node.isFile, node.path]);
 

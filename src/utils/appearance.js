@@ -12,6 +12,7 @@ import {
   normalizeHex,
   readableOn,
 } from './color.js';
+import { handOverPress } from './pressHandover.js';
 
 // Ids must match the blocks in src/themes.css
 export const THEMES = [
@@ -292,14 +293,16 @@ export function readThemeSeeds(themeId, customThemes = []) {
   return { ...builtInSeeds(defaultThemeFor(custom.scheme)), ...custom.seeds };
 }
 
-// How strongly the scheme tints diff rows and their gutter (percentages, as
-// in themes.css), for checking a palette against what is actually painted
+// How strongly the scheme tints diff rows, their gutter and the selected row
+// (percentages, as in themes.css), for checking a palette against what is
+// actually painted
 const tintCache = {};
 export function readSchemeTints(scheme) {
   if (!tintCache[scheme]) {
     tintCache[scheme] = probeTheme(defaultThemeFor(scheme), scheme, (s) => ({
       row: parseFloat(s.getPropertyValue('--tint-diff')),
       gutter: parseFloat(s.getPropertyValue('--tint-gutter')),
+      selected: parseFloat(s.getPropertyValue('--tint-selected')),
     }));
   }
   return tintCache[scheme];
@@ -319,18 +322,31 @@ export function completeSeeds(seeds) {
 
 // The handful of pairs a custom palette most often gets wrong, with the
 // contrast each one reaches. Added and removed text is measured where the
-// diff paints it, on its tinted row and gutter (`tints` from
-// readSchemeTints), as tests/theme-contrast-verify.js does for built-ins;
-// a pair with several backgrounds reports the weakest.
+// diff paints it, on its tinted row and gutter, and faint text on the
+// selected row's fill (`tints` from readSchemeTints), each mixed as
+// themes.css mixes it and as tests/theme-contrast-verify.js checks the
+// built-ins; a pair with several backgrounds reports the weakest.
 export function auditSeeds(seeds, tints) {
   const tinted = (color) => [
     mixHex(color, tints.row, seeds.surface),
     mixHex(color, tints.gutter, seeds.surface),
   ];
+  // --bg-selected: the accent over a touch of text on the surface
+  const selectedRow = mixHex(
+    seeds.accent,
+    tints.selected,
+    mixHex(seeds.text, 4, seeds.surface),
+  );
   const pairs = [
     { label: 'Text', fg: seeds.text, bgs: [seeds.surface], min: 4.5 },
     { label: 'Muted text', fg: seeds.muted, bgs: [seeds.surface], min: 4.5 },
     { label: 'Faint text', fg: seeds.subtle, bgs: [seeds.bg], min: 4.5 },
+    {
+      label: 'Faint text on selected row',
+      fg: seeds.subtle,
+      bgs: [selectedRow],
+      min: 4.5,
+    },
     {
       label: 'Accent button',
       fg: seeds['on-accent'],
@@ -353,7 +369,7 @@ export function newCustomId() {
   return `custom-${random}`;
 }
 
-// The reveal on screen, if any: { transition, animation }
+// The reveal on screen, if any: { transition, animation, ended }
 let activeReveal = null;
 let lastRevealRequest = -Infinity;
 
@@ -370,28 +386,59 @@ function durationToken(name, fallback) {
   return Number(match[1]) * (match[2] === 's' ? 1000 : 1);
 }
 
+// Chromium crashes the tab when a view transition is torn down under a
+// running pseudo-element animation. A transition can also end without us
+// (a viewport resize or a hidden tab skips it), and an animation left
+// running then sits under the next transition. So every animation aimed at
+// a transition pseudo-element is cancelled before a transition is skipped
+// or started, and a reveal's own animation whenever its transition ends.
+function cancelTransitionAnimations() {
+  for (const animation of document.getAnimations()) {
+    if (animation.effect?.pseudoElement?.includes('view-transition')) {
+      animation.cancel();
+    }
+  }
+}
+
+// Clears what a reveal set up, once it is no longer the one on screen
+function releaseReveal(reveal) {
+  reveal.ended = true;
+  reveal.animation?.cancel();
+  if (activeReveal !== reveal) return;
+  activeReveal = null;
+  window.removeEventListener('pointerdown', endRevealOnPress, true);
+  delete document.documentElement.dataset.themeTransition;
+}
+
 // Ends the running reveal now: its update still applies, without the
-// animation. The clip animation is cancelled before the transition is
-// skipped, because Chromium crashes the tab when a view transition is torn
-// down under a running pseudo-element animation.
+// animation (cancelled first, see above)
 function finishActiveReveal() {
   const reveal = activeReveal;
   if (!reveal) return;
-  activeReveal = null;
   reveal.animation?.cancel();
+  cancelTransitionAnimations();
   try {
     reveal.transition.skipTransition();
   } catch {
     // Already finished
   }
-  delete document.documentElement.dataset.themeTransition;
+  releaseReveal(reveal);
+}
+
+// A press while a reveal plays ends it at once, as a rapid change does, and
+// still lands where it was aimed (handOverPress). Listened for on window, in
+// the capture phase, so no handler sees the press on <html> first.
+function endRevealOnPress(event) {
+  finishActiveReveal();
+  handOverPress(event);
 }
 
 // The signature moment: the next theme spreads as a circle from wherever
 // the change was asked for (the clicked control). Reduced motion gets a
 // short cross-fade; browsers without view transitions switch instantly, and
 // so do changes that arrive faster than a reveal plays (a held arrow key, t
-// tapped repeatedly): one reveal at a time, never a stack of them.
+// tapped repeatedly): one reveal at a time, never a stack of them. A press
+// anywhere ends the reveal and still lands (endRevealOnPress).
 // `update` must paint the newest state whenever it runs, because a reveal
 // cut short still runs its update after the newer one.
 export function withThemeReveal(update, origin) {
@@ -414,6 +461,7 @@ export function withThemeReveal(update, origin) {
   const reduceMotion = window.matchMedia(
     '(prefers-reduced-motion: reduce)',
   ).matches;
+  cancelTransitionAnimations();
   root.dataset.themeTransition = reduceMotion ? 'fade' : 'reveal';
 
   let transition;
@@ -424,8 +472,9 @@ export function withThemeReveal(update, origin) {
     update();
     return;
   }
-  const reveal = { transition, animation: null };
+  const reveal = { transition, animation: null, ended: false };
   activeReveal = reveal;
+  window.addEventListener('pointerdown', endRevealOnPress, true);
 
   // A throwing update skips the transition (finished settles below); the
   // error itself should still be seen
@@ -433,7 +482,8 @@ export function withThemeReveal(update, origin) {
 
   transition.ready
     .then(() => {
-      if (reduceMotion || activeReveal !== reveal) return;
+      // Not on a transition that has already ended, skipped from outside
+      if (reduceMotion || reveal.ended || activeReveal !== reveal) return;
       const x = origin?.x ?? window.innerWidth / 2;
       const y = origin?.y ?? 0;
       const radius = Math.hypot(
@@ -457,13 +507,8 @@ export function withThemeReveal(update, origin) {
     // Rejected when the transition was skipped before it started
     .catch(() => {});
 
-  transition.finished
-    .catch(() => {})
-    .finally(() => {
-      if (activeReveal !== reveal) return;
-      activeReveal = null;
-      delete root.dataset.themeTransition;
-    });
+  // However it ended: played out, cut short here, or skipped from outside
+  transition.finished.catch(() => {}).finally(() => releaseReveal(reveal));
 }
 
 // Center of the element an event came from: where the reveal starts

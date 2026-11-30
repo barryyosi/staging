@@ -25,7 +25,11 @@ import GitActionPicker from './GitActionPicker';
 import CommentPanel from './CommentPanel';
 import AppearanceButtons from './AppearanceButtons';
 import { useDismissablePopover } from '../hooks/useDismissablePopover';
-import { useMenuKeyboard, usePopupFocus } from '../hooks/useMenuKeyboard';
+import {
+  handleMenuButtonKeyDown,
+  useMenuKeyboard,
+  usePopupFocus,
+} from '../hooks/useMenuKeyboard';
 import {
   CommitIcon,
   CommitAndPushIcon,
@@ -76,6 +80,9 @@ const SHED_STEPS = [
   { step: 'squeeze', keep: 6 }, // a long project name down to a few letters
   { step: 'compare-name', keep: 6 }, // the compare icon alone
   { step: 'carets', keep: 6 }, // the name menus open all the same
+  // Last resort, at the narrowest widths with the Appearance panel open: its
+  // button goes too (the panel has its own close, and T still toggles it)
+  { step: 'appearance-open', keep: 6 },
 ];
 
 // The rightmost in-flow child sticks out of its box
@@ -389,9 +396,11 @@ function Header({
     isOpen: commentsOpen,
     close: closeComments,
     toggle: toggleComments,
+    onKeyDown: handleCommentsKeyDown,
   } = useDismissablePopover({
     wrapRef: commentsWrapRef,
     triggerRef: commentsButtonRef,
+    keepInWindow: true,
   });
 
   const handleToggleMedium = useCallback(
@@ -569,7 +578,11 @@ function Header({
           <HelpCircle size={18} strokeWidth={1.6} />
         </button>
         <div className="header-actions">
-          <div className="comments-dropdown-wrap" ref={commentsWrapRef}>
+          <div
+            className="comments-dropdown-wrap"
+            ref={commentsWrapRef}
+            onKeyDown={handleCommentsKeyDown}
+          >
             <button
               ref={commentsButtonRef}
               className={`btn-comments icon-btn${commentsOpen ? ' is-open' : ''}`}
@@ -644,6 +657,12 @@ function Header({
               className={`btn btn-secondary header-action-btn split-btn-caret${canSend ? ' is-ready' : ''}`}
               disabled={!canSend}
               onClick={handleTogglePicker}
+              onKeyDown={(event) =>
+                handleMenuButtonKeyDown(event, {
+                  isOpen: pickerOpen,
+                  onToggle: handleTogglePicker,
+                })
+              }
               aria-label="Choose send mediums"
               aria-haspopup="menu"
               aria-expanded={pickerOpen}
@@ -692,6 +711,12 @@ function Header({
               id="git-action-picker-trigger"
               className="btn btn-secondary header-action-btn split-btn-caret"
               onClick={handleToggleGitPicker}
+              onKeyDown={(event) =>
+                handleMenuButtonKeyDown(event, {
+                  isOpen: gitPickerOpen,
+                  onToggle: handleToggleGitPicker,
+                })
+              }
               aria-label="Git actions"
               aria-haspopup="menu"
               aria-expanded={gitPickerOpen}

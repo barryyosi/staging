@@ -30,12 +30,14 @@ function cacheLocally(settings) {
   }
 }
 
-async function saveToServer(settings) {
+// `keepalive` lets the request outlive the page (sent as it goes away)
+async function saveToServer(settings, keepalive = false) {
   try {
     await fetch('/api/preferences', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ appearance: settings }),
+      keepalive,
     });
   } catch (err) {
     console.warn(`Failed to save appearance: ${err.message}`);
@@ -70,6 +72,8 @@ export function useAppearance() {
   // the browser app and stays as it was loaded
   const savedModeRef = useRef(settings.mode);
   const saveTimerRef = useRef(null);
+  // What the timer will save, until it has been sent
+  const pendingSaveRef = useRef(null);
   const loadedRef = useRef(false);
 
   const scheme = resolveScheme(settings, forcedScheme);
@@ -116,6 +120,14 @@ export function useAppearance() {
     [],
   );
 
+  // Sends the change still waiting on the save delay, if there is one
+  const flushSave = useCallback((keepalive) => {
+    clearTimeout(saveTimerRef.current);
+    const pending = pendingSaveRef.current;
+    pendingSaveRef.current = null;
+    if (pending) saveToServer(pending, keepalive);
+  }, []);
+
   // Persist every change after the first render (debounced: sliders)
   useEffect(() => {
     if (!loadedRef.current) {
@@ -124,24 +136,31 @@ export function useAppearance() {
     }
     const toSave = persistable(settings);
     cacheLocally(toSave);
+    pendingSaveRef.current = toSave;
     clearTimeout(saveTimerRef.current);
-    saveTimerRef.current = setTimeout(
-      () => saveToServer(toSave),
-      SAVE_DELAY_MS,
-    );
+    saveTimerRef.current = setTimeout(() => flushSave(false), SAVE_DELAY_MS);
     return undefined;
-  }, [settings, persistable]);
+  }, [settings, persistable, flushSave]);
 
-  useEffect(
-    () => () => {
-      // Flush a pending save on unmount rather than dropping it
-      if (saveTimerRef.current) {
-        clearTimeout(saveTimerRef.current);
-        saveToServer(persistable(settingsRef.current));
-      }
-    },
-    [persistable],
-  );
+  // A change still waiting on the delay is sent at once when the page goes
+  // away (reload, closed tab, hidden tab) or the hook unmounts, rather than
+  // dropped: the next load paints what the server inlines in the page.
+  // beforeunload is the one that comes before a reload asks for that page;
+  // pagehide and a hidden tab cover the ways out it does not see.
+  useEffect(() => {
+    const onLeave = () => flushSave(true);
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') onLeave();
+    };
+    const leaveEvents = ['beforeunload', 'pagehide'];
+    leaveEvents.forEach((type) => window.addEventListener(type, onLeave));
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      leaveEvents.forEach((type) => window.removeEventListener(type, onLeave));
+      document.removeEventListener('visibilitychange', onVisibility);
+      flushSave(false);
+    };
+  }, [flushSave]);
 
   // Follow the OS while in system mode
   useEffect(() => {

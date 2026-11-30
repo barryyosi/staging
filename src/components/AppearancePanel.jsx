@@ -1,4 +1,12 @@
-import { memo, useCallback, useEffect, useId, useRef, useState } from 'react';
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import {
   Check,
   Monitor,
@@ -57,7 +65,7 @@ function ThemeGroup({ scheme, themes, selectedId, onSelect, onEdit }) {
             <label className="theme-card-hit">
               <input
                 type="radio"
-                className="visually-hidden"
+                className="appearance-choice"
                 name={groupName}
                 value={theme.id}
                 checked={checked}
@@ -109,10 +117,11 @@ function FontGroup({ label, kind, fonts, value, onChange, sample }) {
             <label
               key={font.id}
               className={`font-option${checked ? ' is-selected' : ''}`}
+              title={font.name}
             >
               <input
                 type="radio"
-                className="visually-hidden"
+                className="appearance-choice"
                 name={`${kind}-font`}
                 value={font.id}
                 checked={checked}
@@ -128,7 +137,7 @@ function FontGroup({ label, kind, fonts, value, onChange, sample }) {
               >
                 {sample}
               </span>
-              <span className="font-option-name" title={font.name}>
+              <span className="font-option-name">
                 {font.short || font.name}
                 {font.ligatures && (
                   <span className="font-option-tag">ligatures</span>
@@ -180,24 +189,30 @@ function AppearancePanel({ appearance, onClose }) {
   };
 
   // Focus moves in on open. On close it goes back to whatever opened the
-  // sheet (the header button when it was opened with T), but only if it went
-  // down with the sheet: the review behind it stays usable, and focus the
-  // reviewer has since moved there is left alone.
-  useEffect(() => {
+  // sheet (else the header button), but only if it was in the sheet: the
+  // review behind it stays usable, and focus the reviewer has since moved
+  // there is left alone. It moves while the sheet is still mounted, in a
+  // layout effect's cleanup, which React runs before the header's update:
+  // the header button is still shown then even where the header has shed it
+  // for room (its aria-expanded keeps it), and once it has focus it stays.
+  useLayoutEffect(() => {
+    const panel = panelRef.current;
     const opener = document.activeElement;
-    requestAnimationFrame(() => closeButtonRef.current?.focus());
+    const frame = requestAnimationFrame(() => closeButtonRef.current?.focus());
     return () => {
-      requestAnimationFrame(() => {
-        const active = document.activeElement;
-        if (active && active !== document.body) return;
-        const target =
-          opener instanceof HTMLElement &&
-          opener !== document.body &&
-          opener.isConnected
-            ? opener
-            : document.querySelector('[data-appearance-trigger]');
-        target?.focus();
-      });
+      cancelAnimationFrame(frame);
+      const active = document.activeElement;
+      if (active && active !== document.body && !panel.contains(active)) {
+        return;
+      }
+      const trigger = document.querySelector('[data-appearance-trigger]');
+      for (const target of [opener, trigger]) {
+        if (!(target instanceof HTMLElement) || target === document.body) {
+          continue;
+        }
+        target.focus();
+        if (document.activeElement === target) return;
+      }
     };
   }, []);
 
@@ -228,7 +243,9 @@ function AppearancePanel({ appearance, onClose }) {
   }, [editing]);
 
   // Esc belongs to the sheet only while focus is in it (elsewhere it closes
-  // a comment form or a menu): first it leaves the editor, then the sheet
+  // a comment form or a menu): first it leaves the editor, then the sheet.
+  // Taken in the capture phase and marked handled, so nothing under the
+  // sheet (the diff's open comment cards) reacts to the same keypress.
   useEffect(() => {
     function onKeyDown(event) {
       if (event.key !== 'Escape' || event.defaultPrevented) return;
@@ -237,8 +254,8 @@ function AppearancePanel({ appearance, onClose }) {
       if (editing) closeEditor();
       else requestClose();
     }
-    document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
+    document.addEventListener('keydown', onKeyDown, true);
+    return () => document.removeEventListener('keydown', onKeyDown, true);
   }, [editing, closeEditor, requestClose]);
 
   const handleSelect = useCallback(
@@ -366,7 +383,7 @@ function AppearancePanel({ appearance, onClose }) {
                 >
                   <input
                     type="radio"
-                    className="visually-hidden"
+                    className="appearance-choice"
                     name="color-mode"
                     value={id}
                     checked={id === selectedMode}
