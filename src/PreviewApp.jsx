@@ -1,8 +1,11 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
 import {
-  Moon,
-  Sun,
-  ChevronUp,
+  useState,
+  useEffect,
+  useCallback,
+  useLayoutEffect,
+  useRef,
+} from 'react';
+import {
   ChevronDown,
   FileText,
   MessageSquare,
@@ -10,9 +13,13 @@ import {
   Copy,
   Pencil,
 } from 'lucide-react';
-import { useTheme } from './hooks/useTheme';
+import { useAppearance } from './hooks/useAppearance';
+import { useAppearanceShortcuts } from './hooks/useAppearanceShortcuts';
+import AppearanceButtons from './components/AppearanceButtons';
+import AppearancePanel from './components/AppearancePanel';
 import { useComments } from './hooks/useComments';
 import { useDismissablePopover } from './hooks/useDismissablePopover';
+import { handleMenuButtonKeyDown } from './hooks/useMenuKeyboard';
 import PreviewBody from './components/PreviewBody';
 import FileEditor from './components/FileEditor';
 import CommentPanel from './components/CommentPanel';
@@ -24,13 +31,15 @@ import { withResolvedLines } from './utils/anchorComments';
 import { copyToClipboard } from './utils/clipboard';
 import { fetchFileContent, writeFileContent } from './utils/fileContent';
 import { formatComments } from './utils/format';
+import { previewBlockAdd, previewFocusTarget } from './utils/focusReturn';
 
 const SEND_MEDIUM_PICKER_ID = 'send-medium-picker';
 const COMMENTS_PANEL_ID = 'comments-dropdown-panel';
 const POLL_INTERVAL_MS = 1000;
 
 export default function PreviewApp({ preview, config }) {
-  const { theme, toggleTheme } = useTheme();
+  const appearance = useAppearance();
+  const [appearanceOpen, setAppearanceOpen] = useState(false);
   const filePath = preview.file;
   const documentPath = `${preview.root}/${preview.file}`;
   const {
@@ -70,13 +79,23 @@ export default function PreviewApp({ preview, config }) {
   const toastTimerRef = useRef(null);
   const commentsWrapRef = useRef(null);
   const commentsButtonRef = useRef(null);
+  const pickerToggleRef = useRef(null);
   const {
     isOpen: commentsOpen,
     close: closeComments,
     toggle: toggleComments,
+    onKeyDown: handleCommentsKeyDown,
   } = useDismissablePopover({
     wrapRef: commentsWrapRef,
     triggerRef: commentsButtonRef,
+    keepInWindow: true,
+  });
+
+  // t / T, as advertised by the header buttons (same keys as the review)
+  useAppearanceShortcuts({
+    toggleScheme: appearance.toggleScheme,
+    togglePanel: () => setAppearanceOpen((open) => !open),
+    enabled: !(activeForm || editingComment),
   });
 
   const showToast = useCallback((message, type = 'info') => {
@@ -213,6 +232,33 @@ export default function PreviewApp({ preview, config }) {
 
   const handleCloseEditor = useCallback(() => setEditorContent(null), []);
 
+  // Once a comment form or card in the document closes, focus goes to its
+  // block's + (or, for a file comment, the file comment button), so Tab
+  // carries on from there. Only when focus was in the document: a comment
+  // deleted from the Comments popover leaves focus in the popover.
+  const mainRef = useRef(null);
+  const fileCommentButtonRef = useRef(null);
+  const [focusReturn, setFocusReturn] = useState(null);
+  const returnFocusFrom = useCallback((from) => {
+    if (mainRef.current?.contains(from)) {
+      setFocusReturn(previewFocusTarget(from));
+    }
+  }, []);
+
+  // Each target is a new object, so this runs once per close, right after
+  // the render that removed the form or card
+  useLayoutEffect(() => {
+    if (!focusReturn) return;
+    // Focus that already went somewhere (a click elsewhere) stays there
+    const active = document.activeElement;
+    if (active && active !== document.body) return;
+    const target =
+      focusReturn.block != null
+        ? previewBlockAdd(mainRef.current, focusReturn.block)
+        : null;
+    (target ?? fileCommentButtonRef.current)?.focus();
+  }, [focusReturn]);
+
   const handleAddFileComment = useCallback(() => {
     setEditingComment(null);
     setIsEditingGeneralNote(false);
@@ -222,6 +268,7 @@ export default function PreviewApp({ preview, config }) {
   const handleSubmitComment = useCallback(
     (content, anchorOverride) => {
       if (!content.trim()) return;
+      returnFocusFrom(document.activeElement);
       if (editingComment) {
         updateComment(editingComment.id, content);
         setEditingComment(null);
@@ -250,13 +297,14 @@ export default function PreviewApp({ preview, config }) {
       }
       setActiveForm(null);
     },
-    [activeForm, editingComment, addComment, updateComment],
+    [activeForm, editingComment, addComment, updateComment, returnFocusFrom],
   );
 
   const handleCancelForm = useCallback(() => {
+    returnFocusFrom(document.activeElement);
     setActiveForm(null);
     setEditingComment(null);
-  }, []);
+  }, [returnFocusFrom]);
 
   const handleEditComment = useCallback((comment) => {
     setIsEditingGeneralNote(false);
@@ -270,6 +318,7 @@ export default function PreviewApp({ preview, config }) {
 
   const handleDeleteComment = useCallback(
     (id) => {
+      returnFocusFrom(document.activeElement);
       deleteComment(id);
       // Deleting the comment being edited unmounts its form; clear the
       // pointers too so no invisible form stays "open"
@@ -278,7 +327,7 @@ export default function PreviewApp({ preview, config }) {
         setActiveForm(null);
       }
     },
-    [deleteComment, editingComment],
+    [deleteComment, editingComment, returnFocusFrom],
   );
 
   const handleDismissAllComments = useCallback(() => {
@@ -314,6 +363,11 @@ export default function PreviewApp({ preview, config }) {
     setPickerOpen(false);
     toggleComments();
   }, [toggleComments]);
+
+  const handleTogglePicker = useCallback(() => {
+    closeComments(false);
+    setPickerOpen((prev) => !prev);
+  }, [closeComments]);
 
   const handleToggleMedium = useCallback(
     (id) => {
@@ -447,8 +501,8 @@ export default function PreviewApp({ preview, config }) {
           <h1 className="logo">staging</h1>
           <span className="separator" />
           <span className="preview-standalone-filename" title={documentPath}>
-            <FileText size={14} strokeWidth={1.5} />
-            {filePath}
+            <FileText size={14} strokeWidth={1.5} aria-hidden="true" />
+            <span className="preview-standalone-path">{filePath}</span>
           </span>
         </div>
         <div className="header-right">
@@ -476,6 +530,7 @@ export default function PreviewApp({ preview, config }) {
             type="button"
             title="Add file comment"
             aria-label="Add file comment"
+            ref={fileCommentButtonRef}
             onClick={handleAddFileComment}
           >
             <MessageSquarePlus size={18} strokeWidth={1.5} />
@@ -485,23 +540,20 @@ export default function PreviewApp({ preview, config }) {
               </span>
             )}
           </button>
-          <button
-            className="theme-toggle"
-            onClick={toggleTheme}
-            aria-label="Toggle theme"
-            title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
-            type="button"
+          <AppearanceButtons
+            scheme={appearance.scheme}
+            onToggleScheme={appearance.toggleScheme}
+            onOpenAppearance={() => setAppearanceOpen((open) => !open)}
+            appearanceOpen={appearanceOpen}
+          />
+          <div
+            className="comments-dropdown-wrap"
+            ref={commentsWrapRef}
+            onKeyDown={handleCommentsKeyDown}
           >
-            {theme === 'dark' ? (
-              <Moon size={20} strokeWidth={1.5} className="theme-toggle-icon" />
-            ) : (
-              <Sun size={20} strokeWidth={1.5} className="theme-toggle-icon" />
-            )}
-          </button>
-          <div className="comments-dropdown-wrap" ref={commentsWrapRef}>
             <button
               ref={commentsButtonRef}
-              className={`btn-comments${commentsOpen ? ' is-open' : ''}`}
+              className={`btn-comments icon-btn${commentsOpen ? ' is-open' : ''}`}
               onClick={handleToggleComments}
               aria-label={
                 commentsOpen
@@ -514,7 +566,7 @@ export default function PreviewApp({ preview, config }) {
               title="Comments"
               type="button"
             >
-              <MessageSquare size={16} strokeWidth={1.5} />
+              <MessageSquare size={18} strokeWidth={1.6} />
               {reviewItemCount > 0 && (
                 <span className="btn-badge">{reviewItemCount}</span>
               )}
@@ -540,7 +592,7 @@ export default function PreviewApp({ preview, config }) {
           </div>
           <div className="header-actions">
             <div
-              className={`split-btn-wrap header-action-split${pickerOpen ? ' is-open' : ''}`}
+              className={`split-btn-wrap header-action-split header-action-send${pickerOpen ? ' is-open' : ''}`}
             >
               <button
                 className={`btn btn-secondary header-action-btn split-btn-main${canSend ? ' is-ready' : ''}`}
@@ -548,19 +600,26 @@ export default function PreviewApp({ preview, config }) {
                 onClick={handleSendComments}
                 type="button"
               >
-                Send to Agent
+                <span className="header-action-label">
+                  Send
+                  <span className="header-action-label-extra"> to agent</span>
+                </span>
                 {reviewItemCount > 0 && (
                   <span className="btn-badge">{reviewItemCount}</span>
                 )}
               </button>
               <button
+                ref={pickerToggleRef}
                 id="send-medium-picker-trigger"
                 className={`btn btn-secondary header-action-btn split-btn-caret${canSend ? ' is-ready' : ''}`}
                 disabled={!canSend}
-                onClick={() => {
-                  closeComments(false);
-                  setPickerOpen((prev) => !prev);
-                }}
+                onClick={handleTogglePicker}
+                onKeyDown={(event) =>
+                  handleMenuButtonKeyDown(event, {
+                    isOpen: pickerOpen,
+                    onToggle: handleTogglePicker,
+                  })
+                }
                 aria-label="Choose send mediums"
                 aria-haspopup="menu"
                 aria-expanded={pickerOpen}
@@ -568,16 +627,16 @@ export default function PreviewApp({ preview, config }) {
                 title="Choose send mediums"
                 type="button"
               >
-                {pickerOpen ? (
-                  <ChevronUp size={20} strokeWidth={1.5} />
-                ) : (
-                  <ChevronDown size={20} strokeWidth={1.5} />
-                )}
+                <ChevronDown
+                  size={16}
+                  strokeWidth={1.75}
+                  className="split-btn-chevron"
+                />
               </button>
               {pickerOpen && (
                 <SendMediumPicker
                   id={SEND_MEDIUM_PICKER_ID}
-                  labelledBy="send-medium-picker-trigger"
+                  triggerRef={pickerToggleRef}
                   selectedMediums={selectedMediums}
                   onToggleMedium={handleToggleMedium}
                   onClose={() => setPickerOpen(false)}
@@ -588,7 +647,7 @@ export default function PreviewApp({ preview, config }) {
         </div>
       </header>
 
-      <main className="preview-standalone-main">
+      <main className="preview-standalone-main" ref={mainRef}>
         {(fileLevelComments.length > 0 ||
           (activeForm &&
             activeForm.file === filePath &&
@@ -661,6 +720,12 @@ export default function PreviewApp({ preview, config }) {
       </main>
 
       <Toast toast={toast} />
+      {appearanceOpen && (
+        <AppearancePanel
+          appearance={appearance}
+          onClose={() => setAppearanceOpen(false)}
+        />
+      )}
     </div>
   );
 }

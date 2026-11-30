@@ -1,31 +1,12 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="light">
+<html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>staging</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <script>
-    // Prevent flash - apply theme before React mounts
-    (function() {
-      var params = new URLSearchParams(window.location.search);
-      var urlTheme = params.get('theme');
-      if (urlTheme === 'dark' || urlTheme === 'light') {
-        document.documentElement.setAttribute('data-theme', urlTheme);
-      } else {
-        var saved = localStorage.getItem('staging-theme');
-        if (saved) {
-          document.documentElement.setAttribute('data-theme', saved);
-        } else if (window.matchMedia('(prefers-color-scheme: dark)').matches) {
-          document.documentElement.setAttribute('data-theme', 'dark');
-        }
-      }
-    })();
-  </script>
+  <!-- staging:appearance (the server injects the saved settings here) -->
+  <script src="/appearance-boot.js"></script>
 </head>
 <body>
   <div id="root"></div>

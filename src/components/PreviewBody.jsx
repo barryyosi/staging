@@ -7,7 +7,8 @@ import {
   useRef,
 } from 'react';
 import { Quote, MessageSquarePlus, Plus } from 'lucide-react';
-import { modKey } from '../utils/platform';
+import KeyCombo from './KeyCombo';
+import { holdSubmitChord, isSubmitChord } from '../utils/submitChord';
 import SentBadge from './SentBadge';
 import {
   anchorComments,
@@ -38,11 +39,14 @@ function PreviewCommentForm({
   }, []);
 
   function handleKeyDown(e) {
-    if (canSubmit && e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+    if (canSubmit && isSubmitChord(e)) {
       e.preventDefault();
+      holdSubmitChord();
       onSubmit(value);
     }
+    // This form is the topmost layer for its Escape (see DiffViewer's fold-all)
     if (e.key === 'Escape') {
+      e.preventDefault();
       onCancel();
     }
   }
@@ -52,7 +56,7 @@ function PreviewCommentForm({
       <div className="comment-form-input-wrap">
         <textarea
           ref={textareaRef}
-          placeholder="Leave a comment..."
+          placeholder="Leave a comment…"
           rows="2"
           value={value}
           onChange={(e) => onChange(e.target.value)}
@@ -60,22 +64,27 @@ function PreviewCommentForm({
           aria-label="Comment"
         />
         <div className="comment-form-actions">
-          <button className="btn btn-sm" onClick={onCancel} type="button">
+          <span className="comment-form-hint">
+            <KeyCombo mod keys={['Enter']} />
+            <span className="comment-form-hint-label">
+              to {isEdit ? 'save' : 'comment'}
+            </span>
+          </span>
+          <button
+            className="btn btn-sm btn-secondary"
+            onClick={onCancel}
+            type="button"
+          >
             Cancel
           </button>
-          <div className="comment-form-submit-wrap">
-            <span className="comment-form-hint">
-              <kbd>{modKey}</kbd> + <kbd>Enter</kbd>
-            </span>
-            <button
-              className="btn btn-sm btn-primary"
-              onClick={() => onSubmit(value)}
-              disabled={!canSubmit}
-              type="button"
-            >
-              {isEdit ? 'Save' : 'Comment'}
-            </button>
-          </div>
+          <button
+            className="btn btn-sm btn-primary"
+            onClick={() => onSubmit(value)}
+            disabled={!canSubmit}
+            type="button"
+          >
+            {isEdit ? 'Save' : 'Comment'}
+          </button>
         </div>
       </div>
     </div>
@@ -93,7 +102,7 @@ function PreviewCommentBubble({ comment, onEdit, onDelete }) {
         <div className="comment-bubble-head">
           <span className="comment-loc" title={quote}>
             <Quote size={12} strokeWidth={1.5} />
-            {quote.length > 40 ? quote.slice(0, 40) + '...' : quote}
+            {quote.length > 40 ? quote.slice(0, 40) + '…' : quote}
             {comment.srcLine != null && (
               <span className="preview-comment-line">L{comment.srcLine}</span>
             )}
@@ -508,10 +517,10 @@ export default function PreviewBody({
           style={{ top: selectionAnchor.top + 4, left: selectionAnchor.left }}
           onClick={handleCommentClick}
           type="button"
-          title="Add comment"
           aria-label="Add comment on selection"
         >
-          <MessageSquarePlus size={16} strokeWidth={1.5} />
+          <MessageSquarePlus size={15} strokeWidth={1.5} aria-hidden="true" />
+          <span>Comment</span>
         </button>
       )}
 

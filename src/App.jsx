@@ -8,7 +8,11 @@ import {
   Suspense,
 } from 'react';
 import { MinusCircle } from 'lucide-react';
-import { useTheme } from './hooks/useTheme';
+import { useAppearance } from './hooks/useAppearance';
+import {
+  isTypingTarget,
+  useAppearanceShortcuts,
+} from './hooks/useAppearanceShortcuts';
 import { useDiffLayout } from './hooks/useDiffLayout';
 import { useComments } from './hooks/useComments';
 import { useProjectStore } from './hooks/useProjectStore';
@@ -22,6 +26,8 @@ import { withResolvedLines } from './utils/anchorComments';
 import { copyToClipboard } from './utils/clipboard';
 import { fetchFileContent, writeFileContent } from './utils/fileContent';
 import { slugify } from './utils/escape';
+import { appHeaderHeight, scrollBehavior } from './utils/scroll';
+import { noteFocusPlace, restoreFocusPlace } from './utils/focusReturn';
 import {
   loadReviewedMarks,
   saveReviewedMarks,
@@ -34,9 +40,11 @@ import {
 const CommitModal = lazy(() => import('./components/CommitModal'));
 const ShortcutsModal = lazy(() => import('./components/ShortcutsModal'));
 const WhatsNewModal = lazy(() => import('./components/WhatsNewModal'));
+const AppearancePanel = lazy(() => import('./components/AppearancePanel'));
 
 const SIDEBAR_MIN_WIDTH = 180;
 const SIDEBAR_MAX_WIDTH = 420;
+const SIDEBAR_MAX_SHARE = 0.32;
 const LEGACY_SIDEBAR_DEFAULT_WIDTH = 240;
 const SIDEBAR_DEFAULT_WIDTH = 300;
 const SIDEBAR_STORAGE_KEY = 'staging-sidebar-width';
@@ -44,6 +52,98 @@ const SIDEBAR_WIDTH_VERSION_KEY = 'staging-sidebar-width-version';
 const SIDEBAR_WIDTH_VERSION = '2';
 const DIFF_PAGE_SIZE = 40;
 const FILE_JUMP_LIMIT = 1;
+// A file jump that never lands (it had nowhere to go, or the reader scrolled
+// away) stops counting as in flight after this
+const JUMP_SETTLE_FALLBACK_MS = 1500;
+
+// A file's landing line: its scroll margin below the header
+function landingOf(file) {
+  return (
+    parseFloat(getComputedStyle(file).scrollMarginTop) || appHeaderHeight()
+  );
+}
+
+// At its landing line, or as close as the page goes
+function hasLanded(file) {
+  const landing = landingOf(file);
+  const top = file.getBoundingClientRect().top;
+  const maxScroll = document.documentElement.scrollHeight - window.innerHeight;
+  return (
+    Math.abs(top - landing) < 2 ||
+    (top > landing && window.scrollY >= maxScroll - 1) ||
+    (top < landing && window.scrollY <= 0)
+  );
+}
+
+// While a smooth jump to a file (a key, or a click in the sidebar) is still
+// travelling, the scroll position is somewhere in between: presses made
+// meanwhile (j j j, x) act on the file it is heading to. `jump` is
+// { target, timer }; cleared once the scroll ends with that file in place
+// (an earlier jump's scrollend can arrive after the next jump has started).
+function clearJump(jump) {
+  jump.target = null;
+  if (jump.timer) clearTimeout(jump.timer);
+  jump.timer = null;
+}
+
+function startJump(jump, file) {
+  const behavior = scrollBehavior();
+  clearJump(jump);
+  if (behavior === 'smooth') {
+    jump.target = file;
+    // Covers a jump with nowhere to go (no scrollend), one the reader
+    // scrolled away from, and browsers without the event
+    jump.timer = setTimeout(() => clearJump(jump), JUMP_SETTLE_FALLBACK_MS);
+  }
+  file.scrollIntoView({ behavior, block: 'start' });
+}
+
+// The file whose top has reached its landing line; at the top of the page,
+// the first file when it sits (about) at its landing line too. -1 when no
+// file has reached it yet (the narrow layout's file list above the cards).
+function fileIndexAtLanding(files) {
+  let index =
+    window.scrollY <= 0 &&
+    files.length > 0 &&
+    files[0].getBoundingClientRect().top - landingOf(files[0]) <= 8
+      ? 0
+      : -1;
+  for (let i = 0; i < files.length; i++) {
+    if (files[i].getBoundingClientRect().top > landingOf(files[i]) + 2) break;
+    index = i;
+  }
+  return index;
+}
+
+// Runs `change`, then puts `file` back at the same distance from its landing
+// line once the change has rendered (a layout switch makes cards above it
+// taller or shorter)
+function keepFileInPlace(file, change) {
+  if (!file) {
+    change();
+    return;
+  }
+  const offset = file.getBoundingClientRect().top - landingOf(file);
+  change();
+  requestAnimationFrame(() => {
+    const moved = file.getBoundingClientRect().top - landingOf(file) - offset;
+    if (Math.abs(moved) >= 1) window.scrollBy({ top: moved, behavior: 'auto' });
+  });
+}
+
+// Unified <-> side-by-side without losing the reader's place: a smooth jump
+// still travelling carries on to its file's new position; otherwise the
+// file at the landing line stays where it is
+function switchLayoutKeepingPlace(jump, toggleDiffLayout) {
+  const target = jump.target;
+  if (target) {
+    toggleDiffLayout();
+    requestAnimationFrame(() => startJump(jump, target));
+    return;
+  }
+  const files = Array.from(document.querySelectorAll('.diff-file'));
+  keepFileInPlace(files[fileIndexAtLanding(files)], toggleDiffLayout);
+}
 
 function clampWidth(width, min, max) {
   return Math.min(max, Math.max(min, width));
@@ -51,6 +151,13 @@ function clampWidth(width, min, max) {
 
 function clampSidebarWidth(width) {
   return clampWidth(width, SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH);
+}
+
+// The widest the sidebar may show beside the diff: a share of the room the
+// review has (the window, less a docked panel), so the diff keeps most of it
+// on a narrow window. The saved width is kept and comes back as it grows.
+function sidebarMaxWidthFor(layoutWidth) {
+  return clampSidebarWidth(Math.floor(layoutWidth * SIDEBAR_MAX_SHARE));
 }
 
 function getInitialSidebarWidth() {
@@ -137,6 +244,23 @@ function fingerprintsOf(summaries) {
   return byPath;
 }
 
+// After an in-place reload, a file whose diff did not change keeps its
+// previous details object, so its card keeps what the reader opened in it
+// (expanded context, an inline edit, the rendered preview): DiffViewer
+// resets those only when its chunks change
+function keepUnchangedDetails(next, previous, fingerprintsBefore, summaries) {
+  const fingerprintsAfter = fingerprintsOf(summaries);
+  const kept = {};
+  for (const [filePath, file] of Object.entries(next)) {
+    const before = fingerprintsBefore[filePath];
+    kept[filePath] =
+      previous[filePath] && before && before === fingerprintsAfter[filePath]
+        ? previous[filePath]
+        : file;
+  }
+  return kept;
+}
+
 // Keeps each file's array identity when nothing is stale, so untouched
 // cards do not re-render on every comment change
 function filterCommentsByFile(commentsByFile, keep) {
@@ -149,7 +273,9 @@ function filterCommentsByFile(commentsByFile, keep) {
 }
 
 export default function App() {
-  const { theme, toggleTheme } = useTheme();
+  const appearance = useAppearance();
+  const { toggleScheme } = appearance;
+  const [appearanceOpen, setAppearanceOpen] = useState(false);
   const { diffLayout, toggleDiffLayout } = useDiffLayout();
   const [gitRoot, setGitRoot] = useState('');
   const [fileSummaries, setFileSummaries] = useState(null);
@@ -202,6 +328,10 @@ export default function App() {
   const [toast, setToast] = useState(null);
   const [showCommitModal, setShowCommitModal] = useState(false);
   const [gitActionType, setGitActionType] = useState('commit');
+  const gitActionTypeRef = useRef(gitActionType);
+  useEffect(() => {
+    gitActionTypeRef.current = gitActionType;
+  }, [gitActionType]);
   const [showShortcutsModal, setShowShortcutsModal] = useState(false);
   const [showWhatsNewModal, setShowWhatsNewModal] = useState(false);
   const [committed, setCommitted] = useState(false);
@@ -210,6 +340,11 @@ export default function App() {
   const [nextOffset, setNextOffset] = useState(0);
   const [isSwitchingProject, setIsSwitchingProject] = useState(false);
   const [sidebarWidth, setSidebarWidth] = useState(getInitialSidebarWidth);
+  const [layoutWidth, setLayoutWidth] = useState(() =>
+    typeof window === 'undefined' ? Infinity : window.innerWidth,
+  );
+  const sidebarMaxWidth = sidebarMaxWidthFor(layoutWidth);
+  const shownSidebarWidth = Math.min(sidebarWidth, sidebarMaxWidth);
   const [isResizingSidebar, setIsResizingSidebar] = useState(false);
   const [globalCollapsed, setGlobalCollapsed] = useState(false);
   const [collapseVersion, setCollapseVersion] = useState(0);
@@ -244,6 +379,7 @@ export default function App() {
   // Refs for sidebar resize optimization
   const layoutRef = useRef(null);
   const sidebarWidthRef = useRef(sidebarWidth);
+  const sidebarMaxWidthRef = useRef(sidebarMaxWidth);
   const sidebarPreviewWidthRef = useRef(sidebarWidth);
   const resizeGuideRef = useRef(null);
   const resizeGuideRafRef = useRef(0);
@@ -252,6 +388,10 @@ export default function App() {
   const toastTimerRef = useRef(null);
   const loadMoreTriggerRef = useRef(null);
   const fileSummariesRef = useRef(null);
+  // The smooth jump in flight (startJump) and G's pending jump to the real
+  // last file, shared by the keyboard shortcuts and the sidebar
+  const jumpRef = useRef({ target: null, timer: null });
+  const deferredLastRef = useRef(null);
   const fileDetailsByPathRef = useRef({});
   const nextOffsetRef = useRef(0);
   const hasMoreFilesRef = useRef(false);
@@ -457,14 +597,19 @@ export default function App() {
     [],
   );
 
+  // A reload that starts meanwhile owns the list: this page's result is
+  // dropped, and the loading flags are the reload's to clear
   const loadNextPage = useCallback(async () => {
     if (isLoadingPageRef.current || !hasMoreFilesRef.current) return false;
 
+    const loadId = diffLoadIdRef.current;
+    const isCurrent = () => diffLoadIdRef.current === loadId;
     isLoadingPageRef.current = true;
     setIsLoadingPage(true);
 
     try {
       const data = await requestDiffPage(nextOffsetRef.current);
+      if (!isCurrent()) return false;
       setFileDetailsByPath((prev) => mergeFileDetails(prev, data.files || []));
 
       const next = Number.isFinite(data.nextOffset)
@@ -478,87 +623,164 @@ export default function App() {
       setHasMoreFiles(more);
       return true;
     } catch (err) {
+      if (!isCurrent()) return false;
       setError(err.message);
       setHasMoreFiles(false);
       hasMoreFilesRef.current = false;
       showToast(`Failed to load more files: ${err.message}`, 'error');
       return false;
     } finally {
-      isLoadingPageRef.current = false;
-      setIsLoadingPage(false);
+      if (isCurrent()) {
+        isLoadingPageRef.current = false;
+        setIsLoadingPage(false);
+      }
     }
   }, [requestDiffPage, showToast]);
 
   // Summary and first page for the current compare base. Only the newest
   // call may touch state: a base switched twice in a row, or React re-running
-  // the mount effect, must not let a stale response win
-  const reloadDiffs = useCallback(async () => {
-    const loadId = ++diffLoadIdRef.current;
-    const isCurrent = () => diffLoadIdRef.current === loadId;
+  // the mount effect, must not let a stale response win.
+  // `inPlace` is for an action's reload (a line edit, a stage, unstage or
+  // revert): what is on screen stays until the new data replaces it in one
+  // go (every file that was loaded, including any opened out of order from
+  // the sidebar), so the cards and the sidebar stay mounted and the reader
+  // keeps their place, focus and search. No page loads while it runs.
+  const reloadDiffs = useCallback(
+    async ({ inPlace = false } = {}) => {
+      const loadId = ++diffLoadIdRef.current;
+      const isCurrent = () => diffLoadIdRef.current === loadId;
 
-    // The newest load owns every flag: a superseded load skips its own
-    // cleanup below, so reset here rather than trusting the previous one
-    setError(null);
-    setFileSummaries(null);
-    setFileDetailsByPath({});
-    setUnstagedChunksByPath({});
-    setNextOffset(0);
-    setHasMoreFiles(false);
-    setCommitted(false);
-    setIsLoadingPage(false);
-    nextOffsetRef.current = 0;
-    hasMoreFilesRef.current = false;
-    isLoadingPageRef.current = false;
+      // The newest load owns every flag: a superseded load skips its own
+      // cleanup below, so reset here rather than trusting the previous one
+      setError(null);
+      if (!inPlace) {
+        setFileSummaries(null);
+        setFileDetailsByPath({});
+        setUnstagedChunksByPath({});
+        setNextOffset(0);
+        setHasMoreFiles(false);
+        nextOffsetRef.current = 0;
+        hasMoreFilesRef.current = false;
+      }
+      setCommitted(false);
+      isLoadingPageRef.current = inPlace;
+      setIsLoadingPage(inPlace);
 
-    try {
-      const [summaryData, unstaged] = await Promise.all([
-        requestDiffSummaryWithFallback(),
-        requestUnstagedFiles(),
-      ]);
-      if (!isCurrent()) return;
-
-      const summaries = summaryData.files || [];
-      const stagedPaths = summaries.map((f) => getFilePath(f)).filter(Boolean);
-      setGitRoot(summaryData.gitRoot || '');
-      setSummaryBase(summaryData.base || null);
-      setFileSummaries(summaries);
-      setUnstagedFiles(unstaged);
-
-      if (summaries.length === 0) return;
-
-      isLoadingPageRef.current = true;
-      setIsLoadingPage(true);
       try {
-        const [firstPage, hunksMap] = await Promise.all([
-          requestDiffPage(0, DIFF_PAGE_SIZE),
-          requestUnstagedHunksForStagedFiles(stagedPaths),
+        const [summaryData, unstaged] = await Promise.all([
+          requestDiffSummaryWithFallback(),
+          requestUnstagedFiles(),
         ]);
         if (!isCurrent()) return;
-        setFileDetailsByPath(mergeFileDetails({}, firstPage.files || []));
-        setUnstagedChunksByPath(hunksMap);
-        const initialNext = Number.isFinite(firstPage.nextOffset)
-          ? firstPage.nextOffset
-          : (firstPage.files || []).length;
-        const initialMore = Boolean(firstPage.hasMore);
-        setNextOffset(initialNext);
-        setHasMoreFiles(initialMore);
-        nextOffsetRef.current = initialNext;
-        hasMoreFilesRef.current = initialMore;
-      } finally {
+
+        const summaries = summaryData.files || [];
+        const stagedPaths = summaries
+          .map((f) => getFilePath(f))
+          .filter(Boolean);
+        const showSummary = () => {
+          setGitRoot(summaryData.gitRoot || '');
+          setSummaryBase(summaryData.base || null);
+          setFileSummaries(summaries);
+          setUnstagedFiles(unstaged);
+        };
+
+        if (summaries.length === 0) {
+          showSummary();
+          setFileDetailsByPath({});
+          setUnstagedChunksByPath({});
+          setNextOffset(0);
+          setHasMoreFiles(false);
+          nextOffsetRef.current = 0;
+          hasMoreFilesRef.current = false;
+          isLoadingPageRef.current = false;
+          setIsLoadingPage(false);
+          return;
+        }
+        // In place, the summary waits for its files, so the two never disagree
+        if (!inPlace) showSummary();
+
+        isLoadingPageRef.current = true;
+        setIsLoadingPage(true);
+        try {
+          const previous = fileDetailsByPathRef.current;
+          const fingerprintsBefore = fingerprintsOf(fileSummariesRef.current);
+          const pageSize = inPlace
+            ? Math.max(nextOffsetRef.current, DIFF_PAGE_SIZE)
+            : DIFF_PAGE_SIZE;
+          // Files loaded out of order, past that prefix, that are still here
+          const outOfOrder = inPlace
+            ? summaries
+                .map((file, index) => ({ index, path: getFilePath(file) }))
+                .filter(
+                  ({ index, path }) => index >= pageSize && previous[path],
+                )
+            : [];
+          const [firstPage, hunksMap, ...extraPages] = await Promise.all([
+            requestDiffPage(0, pageSize),
+            requestUnstagedHunksForStagedFiles(stagedPaths),
+            ...outOfOrder.map(({ index }) =>
+              requestDiffPage(index, FILE_JUMP_LIMIT),
+            ),
+          ]);
+          if (!isCurrent()) return;
+          if (inPlace) showSummary();
+          let details = mergeFileDetails({}, firstPage.files || []);
+          for (const page of extraPages) {
+            details = mergeFileDetails(details, page.files || []);
+          }
+          if (inPlace) {
+            details = keepUnchangedDetails(
+              details,
+              previous,
+              fingerprintsBefore,
+              summaries,
+            );
+          }
+          if (inPlace) {
+            // A file opened from the sidebar while this ran stays loaded
+            const present = new Set(stagedPaths);
+            setFileDetailsByPath((current) => {
+              const meanwhile = {};
+              for (const [path, file] of Object.entries(current)) {
+                if (!details[path] && !previous[path] && present.has(path)) {
+                  meanwhile[path] = file;
+                }
+              }
+              return { ...meanwhile, ...details };
+            });
+          } else {
+            setFileDetailsByPath(details);
+          }
+          setUnstagedChunksByPath(hunksMap);
+          const initialNext = Number.isFinite(firstPage.nextOffset)
+            ? firstPage.nextOffset
+            : (firstPage.files || []).length;
+          const initialMore = Boolean(firstPage.hasMore);
+          setNextOffset(initialNext);
+          setHasMoreFiles(initialMore);
+          nextOffsetRef.current = initialNext;
+          hasMoreFilesRef.current = initialMore;
+        } finally {
+          if (isCurrent()) {
+            isLoadingPageRef.current = false;
+            setIsLoadingPage(false);
+          }
+        }
+      } catch (err) {
         if (isCurrent()) {
+          setError(err.message);
           isLoadingPageRef.current = false;
           setIsLoadingPage(false);
         }
       }
-    } catch (err) {
-      if (isCurrent()) setError(err.message);
-    }
-  }, [
-    requestDiffPage,
-    requestDiffSummaryWithFallback,
-    requestUnstagedFiles,
-    requestUnstagedHunksForStagedFiles,
-  ]);
+    },
+    [
+      requestDiffPage,
+      requestDiffSummaryWithFallback,
+      requestUnstagedFiles,
+      requestUnstagedHunksForStagedFiles,
+    ],
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -599,6 +821,21 @@ export default function App() {
     localStorage.setItem(SIDEBAR_WIDTH_VERSION_KEY, SIDEBAR_WIDTH_VERSION);
   }, [sidebarWidth]);
 
+  // The room the review has, for the sidebar's share of it
+  useEffect(() => {
+    const layout = layoutRef.current;
+    if (!layout) return;
+    const ro = new ResizeObserver(([entry]) => {
+      setLayoutWidth(Math.round(entry.contentRect.width));
+    });
+    ro.observe(layout);
+    return () => ro.disconnect();
+  }, []);
+
+  useEffect(() => {
+    sidebarMaxWidthRef.current = sidebarMaxWidth;
+  }, [sidebarMaxWidth]);
+
   useEffect(
     () => () => {
       document.body.classList.remove('is-resizing-sidebar');
@@ -615,22 +852,17 @@ export default function App() {
   useEffect(() => {
     let ggTimer = null;
     let firstG = false;
+    const jump = jumpRef.current;
 
     function handleKeyDown(e) {
-      // Ignore if typing in input/textarea/contenteditable
-      const target = e.target;
-      if (
-        target.tagName === 'INPUT' ||
-        target.tagName === 'TEXTAREA' ||
-        target.isContentEditable
-      ) {
-        return;
-      }
+      // Ignore keys typed into a field, a select or contenteditable
+      if (isTypingTarget(e.target)) return;
 
       // Ignore if modal/form is open
       if (
         showCommitModal ||
         showShortcutsModal ||
+        showWhatsNewModal ||
         activeForm ||
         editingComment
       ) {
@@ -644,18 +876,33 @@ export default function App() {
         return;
       }
 
-      // Cmd/Ctrl+Enter - Open commit modal
+      // Cmd/Ctrl+Enter - Commit, through the same check as the Commit
+      // button (unsent review items ask first)
       if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
         e.preventDefault();
-        setShowCommitModal(true);
+        handleGitActionRef.current?.(gitActionTypeRef.current);
         return;
       }
 
-      // z - Toggle collapse all
+      // s - Unified / side-by-side (the header drops its button first when
+      // narrow), keeping the file being read where it is
+      if (e.key === 's' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        switchLayoutKeepingPlace(jump, toggleDiffLayout);
+        return;
+      }
+
+      // z - Toggle collapse all, keeping the file being read at the top
       if (e.key === 'z' && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault();
+        const files = Array.from(document.querySelectorAll('.diff-file'));
+        const current = files[currentFileIndex(files)];
+        clearJump(jump);
         setGlobalCollapsed((prev) => !prev);
         setCollapseVersion((v) => v + 1);
+        requestAnimationFrame(() =>
+          current?.scrollIntoView({ behavior: 'auto', block: 'start' }),
+        );
         return;
       }
 
@@ -682,7 +929,7 @@ export default function App() {
         !e.altKey
       ) {
         e.preventDefault();
-        scrollToFile('last');
+        scrollToLastFile();
         return;
       }
 
@@ -698,7 +945,8 @@ export default function App() {
           e.preventDefault();
           if (ggTimer) clearTimeout(ggTimer);
           firstG = false;
-          scrollToFile('first');
+          const files = document.querySelectorAll('.diff-file');
+          if (files.length > 0) startJump(jump, files[0]);
           return;
         }
         e.preventDefault();
@@ -717,92 +965,123 @@ export default function App() {
       }
     }
 
+    function handleScrollEnd() {
+      if (jump.target && hasLanded(jump.target)) clearJump(jump);
+    }
+
+    // The file being jumped to, else the one at its landing line
+    function currentFileIndex(files) {
+      const pending = jump.target ? files.indexOf(jump.target) : -1;
+      return pending >= 0 ? pending : fileIndexAtLanding(files);
+    }
+
     function scrollToAdjacentFile(direction) {
       const files = Array.from(document.querySelectorAll('.diff-file'));
       if (files.length === 0) return;
 
-      const headerHeight = 64;
-      const scrollY = window.scrollY;
-
-      let currentIndex = -1;
-      for (let i = 0; i < files.length; i++) {
-        const rect = files[i].getBoundingClientRect();
-        const top = rect.top + scrollY - headerHeight;
-        if (top <= scrollY + 10) {
-          currentIndex = i;
-        } else {
-          break;
-        }
-      }
-
-      let targetIndex;
-      if (direction === 'next') {
-        targetIndex = Math.min(currentIndex + 1, files.length - 1);
-      } else {
-        targetIndex = Math.max(currentIndex - 1, 0);
-      }
-
-      if (targetIndex >= 0 && targetIndex < files.length) {
-        files[targetIndex].scrollIntoView({
-          behavior: 'smooth',
-          block: 'start',
-        });
-      }
+      const currentIndex = currentFileIndex(files);
+      const targetIndex =
+        direction === 'next'
+          ? Math.min(currentIndex + 1, files.length - 1)
+          : Math.max(currentIndex - 1, 0);
+      startJump(jump, files[targetIndex]);
     }
 
-    function scrollToFile(position) {
-      const files = Array.from(document.querySelectorAll('.diff-file'));
+    // The last file loaded so far straight away; once every page is in and
+    // rendered, on to the real last file, unless the reader has moved on
+    // (any key, wheel, touch or click meanwhile drops it)
+    function scrollToLastFile() {
+      const files = document.querySelectorAll('.diff-file');
       if (files.length === 0) return;
-
-      const target = position === 'first' ? files[0] : files[files.length - 1];
-      target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      const shownLast = files[files.length - 1];
+      startJump(jump, shownLast);
+      const token = {};
+      deferredLastRef.current = token;
+      const stillWanted = () => deferredLastRef.current === token;
+      loadRemainingPagesRef.current?.().then((loadedAll) => {
+        if (!loadedAll || !stillWanted()) return;
+        let frames = 0;
+        const land = () => {
+          if (!stillWanted()) return;
+          const all = document.querySelectorAll('.diff-file');
+          const expected = fileSummariesRef.current?.length ?? all.length;
+          if (all.length < expected && frames < 120) {
+            frames += 1;
+            requestAnimationFrame(land);
+            return;
+          }
+          deferredLastRef.current = null;
+          const last = all[all.length - 1];
+          if (last && last !== shownLast) startJump(jump, last);
+        };
+        requestAnimationFrame(land);
+      });
     }
 
+    function dropDeferredLast() {
+      deferredLastRef.current = null;
+    }
+
+    // The same file j and k step from. Collapsed while its start was
+    // scrolled off, it is brought back to the top, so it stays current and
+    // a second x opens it again.
     function toggleCurrentFileCollapse() {
       const files = Array.from(document.querySelectorAll('.diff-file'));
       if (files.length === 0) return;
-
-      const headerHeight = 64;
-      const scrollY = window.scrollY;
-      const viewportCenter = scrollY + window.innerHeight / 2;
-
-      let currentFile = null;
-      for (const file of files) {
-        const rect = file.getBoundingClientRect();
-        const top = rect.top + scrollY;
-        const bottom = top + rect.height;
-        if (top <= viewportCenter && viewportCenter <= bottom) {
-          currentFile = file;
-          break;
+      const currentFile = files[Math.max(currentFileIndex(files), 0)];
+      if (!currentFile) return;
+      clearJump(jump);
+      currentFile.querySelector('.file-action-collapse')?.click();
+      requestAnimationFrame(() => {
+        if (
+          currentFile.getBoundingClientRect().top <
+          landingOf(currentFile) - 2
+        ) {
+          currentFile.scrollIntoView({ behavior: 'auto', block: 'start' });
         }
-      }
-
-      if (!currentFile) {
-        for (let i = 0; i < files.length; i++) {
-          const rect = files[i].getBoundingClientRect();
-          const top = rect.top + scrollY - headerHeight;
-          if (top <= scrollY + 10) {
-            currentFile = files[i];
-          } else {
-            break;
-          }
-        }
-      }
-
-      if (currentFile) {
-        const collapseBtn = currentFile.querySelector('.file-action-collapse');
-        if (collapseBtn) {
-          collapseBtn.click();
-        }
-      }
+      });
     }
 
+    const moveOnEvents = ['wheel', 'touchmove', 'pointerdown', 'keydown'];
     document.addEventListener('keydown', handleKeyDown);
+    document.addEventListener('scrollend', handleScrollEnd);
+    for (const type of moveOnEvents) {
+      document.addEventListener(type, dropDeferredLast, {
+        capture: true,
+        passive: true,
+      });
+    }
     return () => {
       document.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('scrollend', handleScrollEnd);
+      for (const type of moveOnEvents) {
+        document.removeEventListener(type, dropDeferredLast, { capture: true });
+      }
       if (ggTimer) clearTimeout(ggTimer);
+      clearJump(jump);
+      dropDeferredLast();
     };
-  }, [showCommitModal, showShortcutsModal, activeForm, editingComment]);
+  }, [
+    showCommitModal,
+    showShortcutsModal,
+    showWhatsNewModal,
+    activeForm,
+    editingComment,
+    toggleDiffLayout,
+  ]);
+
+  // t / T: theme flip and Appearance panel (shared with preview mode)
+  useAppearanceShortcuts({
+    toggleScheme,
+    togglePanel: () => setAppearanceOpen((open) => !open),
+    enabled: !(
+      showCommitModal ||
+      showShortcutsModal ||
+      showWhatsNewModal ||
+      activeForm ||
+      editingComment
+    ),
+  });
 
   // `range` is { startLine, startLineType } for a comment dragged over several
   // lines; `line`/`lineType` is always the last line
@@ -1120,6 +1399,13 @@ export default function App() {
     resolvePreviewLines,
   ]);
 
+  // The header's layout button, like s: the file being read stays put
+  const handleToggleDiffLayout = useCallback(
+    () => switchLayoutKeepingPlace(jumpRef.current, toggleDiffLayout),
+    [toggleDiffLayout],
+  );
+
+  const handleGitActionRef = useRef(null);
   const handleGitAction = useCallback(
     async (action) => {
       if (action === 'commit' || action === 'commit-and-push') {
@@ -1140,7 +1426,7 @@ export default function App() {
 
       if (action === 'push') {
         try {
-          showToast('Pushing changes...', 'info');
+          showToast('Pushing changes…', 'info');
           const res = await fetch('/api/push', { method: 'POST' });
           const data = await res.json();
           if (data.success) {
@@ -1169,6 +1455,26 @@ export default function App() {
     },
     [pendingComments.length, generalNotePending, projectInfo, showToast],
   );
+  useEffect(() => {
+    handleGitActionRef.current = handleGitAction;
+  }, [handleGitAction]);
+
+  // Every remaining page, then true: what G needs before it can reach the
+  // last file (false if a load failed)
+  const loadRemainingPages = useCallback(async () => {
+    for (let guard = 0; hasMoreFilesRef.current && guard < 500; guard += 1) {
+      if (isLoadingPageRef.current) {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        continue;
+      }
+      if (!(await loadNextPage())) return !hasMoreFilesRef.current;
+    }
+    return !hasMoreFilesRef.current;
+  }, [loadNextPage]);
+  const loadRemainingPagesRef = useRef(loadRemainingPages);
+  useEffect(() => {
+    loadRemainingPagesRef.current = loadRemainingPages;
+  }, [loadRemainingPages]);
 
   const handleDoCommit = useCallback(
     async (message) => {
@@ -1388,6 +1694,7 @@ export default function App() {
 
   const handleUnstageFile = useCallback(
     async (filePath) => {
+      const place = noteFocusPlace();
       try {
         const res = await fetch('/api/file-unstage', {
           method: 'POST',
@@ -1397,7 +1704,8 @@ export default function App() {
         const data = await res.json();
         if (data.success) {
           showToast('File unstaged', 'success');
-          await reloadDiffs();
+          await reloadDiffs({ inPlace: true });
+          restoreFocusPlace(place);
         } else {
           showToast(`Failed to unstage file: ${data.error}`, 'error');
         }
@@ -1482,7 +1790,7 @@ export default function App() {
           const scrollToTarget = () => {
             const node = document.getElementById(targetId);
             if (!node) return false;
-            node.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            node.scrollIntoView({ behavior: scrollBehavior(), block: 'start' });
             return true;
           };
           requestAnimationFrame(() => {
@@ -1552,6 +1860,7 @@ export default function App() {
 
   const handleRevertFile = useCallback(
     async (filePath) => {
+      const place = noteFocusPlace();
       try {
         const res = await fetch('/api/file-revert', {
           method: 'POST',
@@ -1561,7 +1870,8 @@ export default function App() {
         const data = await res.json();
         if (data.success) {
           showToast('File reverted', 'success');
-          await reloadDiffs();
+          await reloadDiffs({ inPlace: true });
+          restoreFocusPlace(place);
         } else {
           showToast(`Failed to revert file: ${data.error}`, 'error');
         }
@@ -1574,6 +1884,7 @@ export default function App() {
 
   const handleUnstageHunk = useCallback(
     async (filePath, chunkIndex, oldStart) => {
+      const place = noteFocusPlace();
       try {
         const res = await fetch('/api/hunk-unstage', {
           method: 'POST',
@@ -1583,7 +1894,8 @@ export default function App() {
         const data = await res.json();
         if (data.success) {
           showToast('Hunk unstaged', 'success');
-          await reloadDiffs();
+          await reloadDiffs({ inPlace: true });
+          restoreFocusPlace(place);
         } else {
           showToast(`Failed to unstage hunk: ${data.error}`, 'error');
         }
@@ -1596,6 +1908,7 @@ export default function App() {
 
   const handleRevertHunk = useCallback(
     async (filePath, chunkIndex, oldStart) => {
+      const place = noteFocusPlace();
       try {
         const res = await fetch('/api/hunk-revert', {
           method: 'POST',
@@ -1605,7 +1918,8 @@ export default function App() {
         const data = await res.json();
         if (data.success) {
           showToast('Hunk discarded', 'success');
-          await reloadDiffs();
+          await reloadDiffs({ inPlace: true });
+          restoreFocusPlace(place);
         } else {
           showToast(`Failed to discard hunk: ${data.error}`, 'error');
         }
@@ -1633,23 +1947,25 @@ export default function App() {
         return;
       }
       showToast('Line updated and staged', 'success');
-      await reloadDiffs();
+      await reloadDiffs({ inPlace: true });
     },
     [reloadDiffs, showToast],
   );
 
   const handleStageHunk = useCallback(
-    async (filePath, chunkIndex, oldStart) => {
+    async (filePath, chunkIndex, oldStart, newStart) => {
+      const place = noteFocusPlace();
       try {
         const res = await fetch('/api/hunk-stage', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ filePath, chunkIndex, oldStart }),
+          body: JSON.stringify({ filePath, chunkIndex, oldStart, newStart }),
         });
         const data = await res.json();
         if (data.success) {
           showToast('Hunk staged', 'success');
-          await reloadDiffs();
+          await reloadDiffs({ inPlace: true });
+          restoreFocusPlace(place);
         } else {
           showToast(`Failed to stage hunk: ${data.error}`, 'error');
         }
@@ -1716,10 +2032,11 @@ export default function App() {
       fileSelectionRequestIdRef.current = requestId;
 
       const targetId = `file-${slugify(filePath)}`;
+      deferredLastRef.current = null;
       const scrollToTarget = () => {
         const node = document.getElementById(targetId);
         if (!node) return false;
-        node.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        startJump(jumpRef.current, node);
         return true;
       };
 
@@ -1740,7 +2057,10 @@ export default function App() {
   const handleSidebarResizeStart = useCallback((event) => {
     event.preventDefault();
     const startX = event.clientX;
-    const startWidth = sidebarWidthRef.current;
+    const startWidth = Math.min(
+      sidebarWidthRef.current,
+      sidebarMaxWidthRef.current,
+    );
     sidebarPreviewWidthRef.current = startWidth;
 
     const drawGuide = () => {
@@ -1756,8 +2076,10 @@ export default function App() {
     drawGuide();
 
     const handlePointerMove = (moveEvent) => {
-      const nextWidth = clampSidebarWidth(
+      const nextWidth = clampWidth(
         startWidth + moveEvent.clientX - startX,
+        SIDEBAR_MIN_WIDTH,
+        sidebarMaxWidthRef.current,
       );
       sidebarPreviewWidthRef.current = nextWidth;
       if (!resizeGuideRafRef.current) {
@@ -1775,7 +2097,10 @@ export default function App() {
         cancelAnimationFrame(resizeGuideRafRef.current);
         resizeGuideRafRef.current = 0;
       }
+      // A press that did not move keeps the saved width, which may be wider
+      // than this window shows
       const finalWidth = sidebarPreviewWidthRef.current;
+      if (finalWidth === startWidth) return;
       sidebarWidthRef.current = finalWidth;
       setSidebarWidth(finalWidth);
     };
@@ -1793,7 +2118,15 @@ export default function App() {
     const delta = event.shiftKey ? 32 : 16;
     const direction = event.key === 'ArrowRight' ? 1 : -1;
     setSidebarWidth((current) => {
-      const next = clampSidebarWidth(current + direction * delta);
+      const max = sidebarMaxWidthRef.current;
+      const shown = Math.min(current, max);
+      const next = clampWidth(
+        shown + direction * delta,
+        SIDEBAR_MIN_WIDTH,
+        max,
+      );
+      // At the limit nothing moves, so keep the saved width for a wider window
+      if (next === shown) return current;
       sidebarWidthRef.current = next;
       return next;
     });
@@ -1820,21 +2153,35 @@ export default function App() {
     return orderedLoadedFiles;
   }, [fileSummaries, fileDetailsByPath, unstagedChunksByPath]);
 
-  // Track which file is currently visible in the viewport
+  // Track which file is current: the topmost card crossing the band under
+  // the app header. Entries only report changes, so keep the set of crossing
+  // cards and choose from all of them; the last entry to fire is often a card
+  // that merely moved (one above it resized), not the one in view
   useEffect(() => {
     const diffFiles = document.querySelectorAll('.diff-file');
     if (diffFiles.length === 0) return;
 
+    const crossing = new Set();
     const observer = new IntersectionObserver(
       (entries) => {
         for (const entry of entries) {
-          if (entry.isIntersecting) {
-            const path = entry.target.dataset.filePath;
-            if (path) setActiveFilePath(path);
+          if (entry.isIntersecting) crossing.add(entry.target);
+          else crossing.delete(entry.target);
+        }
+        let topmost = null;
+        for (const card of crossing) {
+          if (
+            !topmost ||
+            card.getBoundingClientRect().top <
+              topmost.getBoundingClientRect().top
+          ) {
+            topmost = card;
           }
         }
+        const path = topmost?.dataset.filePath;
+        if (path) setActiveFilePath(path);
       },
-      { rootMargin: '-64px 0px -60% 0px', threshold: 0 },
+      { rootMargin: `-${appHeaderHeight()}px 0px -60% 0px`, threshold: 0 },
     );
 
     diffFiles.forEach((el) => observer.observe(el));
@@ -1856,12 +2203,19 @@ export default function App() {
   const canAutoLoadMore =
     hasMoreFiles && loadedFiles.length === contiguousLoadedCount;
 
+  // Re-created whenever a load finishes, so a sentinel that stayed in view
+  // while a load (or an in-place reload) was running still loads the next
+  // page: an observer only reports changes after its first report
   useEffect(() => {
-    if (!canAutoLoadMore || !loadMoreTriggerRef.current) return undefined;
+    if (!canAutoLoadMore || isLoadingPage || !loadMoreTriggerRef.current) {
+      return undefined;
+    }
 
     const observer = new IntersectionObserver(
       (entries) => {
-        if (!entries[0]?.isIntersecting) return;
+        // Several entries can arrive at once (a first look, then a scroll):
+        // any of them in view counts
+        if (!entries.some((entry) => entry.isIntersecting)) return;
         loadNextPage();
       },
       { rootMargin: '500px 0px 500px 0px' },
@@ -1872,7 +2226,7 @@ export default function App() {
     return () => {
       observer.disconnect();
     };
-  }, [canAutoLoadMore, loadNextPage]);
+  }, [canAutoLoadMore, isLoadingPage, loadNextPage]);
 
   const reviewItemCount = pendingComments.length + (generalNotePending ? 1 : 0);
   const hasReviewItems = reviewItemCount > 0;
@@ -1898,13 +2252,21 @@ export default function App() {
     setIsEditingGeneralNote(false);
   }, [clearGeneralNote]);
 
+  const handleToggleAppearance = useCallback(
+    () => setAppearanceOpen((open) => !open),
+    [],
+  );
+  const handleCloseAppearance = useCallback(() => setAppearanceOpen(false), []);
+
   return (
     <>
       <Header
-        theme={theme}
-        onToggleTheme={toggleTheme}
+        scheme={appearance.scheme}
+        onToggleScheme={appearance.toggleScheme}
+        onOpenAppearance={handleToggleAppearance}
+        appearanceOpen={appearanceOpen}
         diffLayout={diffLayout}
-        onToggleDiffLayout={toggleDiffLayout}
+        onToggleDiffLayout={handleToggleDiffLayout}
         files={fileSummaries}
         reviewedFiles={reviewedFiles}
         hasReviewItems={hasReviewItems}
@@ -1944,7 +2306,7 @@ export default function App() {
       <div
         id="layout"
         ref={layoutRef}
-        style={{ '--sidebar-width': `${sidebarWidth}px` }}
+        style={{ '--sidebar-width': `${shownSidebarWidth}px` }}
       >
         <FileSidebar
           files={fileSummaries}
@@ -1964,8 +2326,8 @@ export default function App() {
           aria-label="Resize file sidebar"
           aria-orientation="vertical"
           aria-valuemin={SIDEBAR_MIN_WIDTH}
-          aria-valuemax={SIDEBAR_MAX_WIDTH}
-          aria-valuenow={sidebarWidth}
+          aria-valuemax={sidebarMaxWidth}
+          aria-valuenow={shownSidebarWidth}
           tabIndex={0}
           onPointerDown={handleSidebarResizeStart}
           onKeyDown={handleSidebarResizeKeyDown}
@@ -1980,16 +2342,16 @@ export default function App() {
           ) : !fileSummaries || (loadedFiles.length === 0 && isLoadingPage) ? (
             <div id="loading">
               {compareBase
-                ? `Loading changes against ${compareBase}...`
-                : 'Loading staged changes...'}
+                ? `Loading changes against ${compareBase}…`
+                : 'Loading staged changes…'}
             </div>
           ) : fileSummaries.length === 0 ? (
             <div id="loading">
               {compareBase
                 ? `No changes against ${compareBase}.`
                 : unstagedFiles.length > 0
-                  ? 'No staged changes found. Use "Show unstaged" in the sidebar to stage files.'
-                  : 'No staged changes found.'}
+                  ? 'No staged changes. Turn on Unstaged in the sidebar to stage files.'
+                  : 'No staged changes.'}
             </div>
           ) : (
             <>
@@ -1998,14 +2360,12 @@ export default function App() {
                   Committed successfully!
                 </div>
               )}
-              {loadedFiles.map((file, index) => {
+              {loadedFiles.map((file) => {
                 const filePath = getFilePath(file);
                 return (
                   <DiffViewer
                     key={filePath}
                     file={file}
-                    className="entering"
-                    style={{ animationDelay: `${index * 40}ms` }}
                     fileComments={visibleCommentsByFile[filePath]}
                     activeForm={activeForm}
                     editingComment={editingComment}
@@ -2056,7 +2416,7 @@ export default function App() {
                     onClick={loadNextPage}
                     disabled={isLoadingPage}
                   >
-                    {isLoadingPage ? 'Loading...' : 'Load more files'}
+                    {isLoadingPage ? 'Loading…' : 'Load more files'}
                   </button>
                 )}
               </div>
@@ -2107,6 +2467,14 @@ export default function App() {
       {showShortcutsModal && (
         <Suspense fallback={null}>
           <ShortcutsModal onClose={handleCloseShortcuts} />
+        </Suspense>
+      )}
+      {appearanceOpen && (
+        <Suspense fallback={null}>
+          <AppearancePanel
+            appearance={appearance}
+            onClose={handleCloseAppearance}
+          />
         </Suspense>
       )}
     </>

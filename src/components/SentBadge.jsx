@@ -5,8 +5,8 @@ import { Check } from 'lucide-react';
 export default function SentBadge() {
   return (
     <span className="comment-sent-badge" title="Already sent to the agent">
-      <Check size={11} strokeWidth={2} />
-      sent
+      <Check size={11} strokeWidth={2.25} aria-hidden="true" />
+      Sent
     </span>
   );
 }

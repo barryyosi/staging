@@ -1,5 +1,7 @@
 import { useState, useRef, useEffect } from 'react';
-import { modKey } from '../utils/platform';
+import KeyCombo from './KeyCombo';
+import { holdSubmitChord, isSubmitChord } from '../utils/submitChord';
+import CommentRow from './CommentRow';
 
 export default function CommentForm({
   initialContent,
@@ -7,6 +9,7 @@ export default function CommentForm({
   onCancel,
   stackIndex = 0,
   colSpan = 3,
+  side = null,
 }) {
   const [value, setValue] = useState(initialContent || '');
   const textareaRef = useRef(null);
@@ -23,53 +26,61 @@ export default function CommentForm({
   }, [initialContent]);
 
   function handleKeyDown(e) {
-    if (canSubmit && e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+    if (canSubmit && isSubmitChord(e)) {
       e.preventDefault();
+      holdSubmitChord();
       onSubmit(value);
     }
+    // Taken here: the diff's own Escape (fold every open card) skips it
     if (e.key === 'Escape') {
+      e.preventDefault();
       onCancel();
     }
   }
 
   return (
-    <tr
+    <CommentRow
       className="comment-form-row"
-      style={{ '--comment-stack-index': stackIndex }}
+      stackIndex={stackIndex}
+      colSpan={colSpan}
+      side={side}
     >
-      <td className="comment-form-cell" colSpan={colSpan}>
-        <div className="comment-form">
-          <div className="comment-form-input-wrap">
-            <textarea
-              ref={textareaRef}
-              placeholder="Leave a comment..."
-              rows="2"
-              value={value}
-              onChange={(e) => setValue(e.target.value)}
-              onKeyDown={handleKeyDown}
-              aria-label="Comment"
-            />
-            <div className="comment-form-actions">
-              <button className="btn btn-sm" onClick={onCancel} type="button">
-                Cancel
-              </button>
-              <div className="comment-form-submit-wrap">
-                <span className="comment-form-hint">
-                  <kbd>{modKey}</kbd> + <kbd>Enter</kbd>
-                </span>
-                <button
-                  className="btn btn-sm btn-primary"
-                  onClick={() => onSubmit(value)}
-                  disabled={!canSubmit}
-                  type="button"
-                >
-                  {initialContent ? 'Save' : 'Comment'}
-                </button>
-              </div>
-            </div>
+      <div className="comment-form">
+        <div className="comment-form-input-wrap">
+          <textarea
+            ref={textareaRef}
+            placeholder="Leave a comment…"
+            rows="2"
+            value={value}
+            onChange={(e) => setValue(e.target.value)}
+            onKeyDown={handleKeyDown}
+            aria-label="Comment"
+          />
+          <div className="comment-form-actions">
+            <span className="comment-form-hint">
+              <KeyCombo mod keys={['Enter']} />
+              <span className="comment-form-hint-label">
+                to {initialContent ? 'save' : 'comment'}
+              </span>
+            </span>
+            <button
+              className="btn btn-sm btn-secondary"
+              onClick={onCancel}
+              type="button"
+            >
+              Cancel
+            </button>
+            <button
+              className="btn btn-sm btn-primary"
+              onClick={() => onSubmit(value)}
+              disabled={!canSubmit}
+              type="button"
+            >
+              {initialContent ? 'Save' : 'Comment'}
+            </button>
           </div>
         </div>
-      </td>
-    </tr>
+      </div>
+    </CommentRow>
   );
 }

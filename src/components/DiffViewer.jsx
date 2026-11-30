@@ -3,6 +3,7 @@ import {
   useCallback,
   useMemo,
   useEffect,
+  useLayoutEffect,
   useRef,
   memo,
   Fragment,
@@ -18,12 +19,15 @@ import {
   ChevronUp,
   ChevronsUpDown,
   MessageSquarePlus,
-  CheckCircle,
-  Circle,
   Copy,
   Pencil,
 } from 'lucide-react';
 import { slugify } from '../utils/escape';
+import {
+  previewCommentTarget,
+  REVEAL_COMMENT_EVENT,
+  scrollBehavior,
+} from '../utils/scroll';
 import { fetchFileContent } from '../utils/fileContent';
 import { highlightLine } from '../utils/highlight';
 import { isPreviewable, renderPreviewBlocks } from '../utils/renderPreview';
@@ -38,8 +42,51 @@ import { FileCommentBubble, FileCommentForm } from './FileComments';
 import PreviewBody from './PreviewBody';
 import FileEditor from './FileEditor';
 import { MarqueeFileName } from './FileSidebar';
+import {
+  clearPendingLine,
+  focusLineWhenShown,
+  pendingLineFor,
+  previewBlockAdd,
+  previewFocusTarget,
+} from '../utils/focusReturn';
 
 const EMPTY_SET = new Set();
+
+const STATUS_LABELS = {
+  added: 'Added',
+  modified: 'Modified',
+  deleted: 'Deleted',
+  renamed: 'Renamed',
+  copied: 'Copied',
+};
+
+// "@@ -1,7 +1,12 @@ function name" -> the range, then the enclosing scope
+// git names after it (often empty)
+function splitHunkHeader(header = '') {
+  const match = header.match(/^(@@.*?@@)(.*)$/);
+  return match ? [match[1], match[2]] : [header, ''];
+}
+
+// One drawing for both states, so marking a file reviewed can animate: the
+// ring fills and the check draws in (see .reviewed-mark-* in style.css)
+function ReviewedMark() {
+  return (
+    <svg
+      className="reviewed-mark"
+      width="18"
+      height="18"
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+    >
+      <circle className="reviewed-mark-ring" cx="12" cy="12" r="9.25" />
+      <path
+        className="reviewed-mark-check"
+        d="M7.75 12.35l2.85 2.85 5.6-5.85"
+        pathLength="1"
+      />
+    </svg>
+  );
+}
 
 const lineNumOf = (change) =>
   change.type === 'context' ? change.ln2 : change.ln;
@@ -47,6 +94,31 @@ const lineNumOf = (change) =>
 // Comment key: add/context on the new-side number, del on the old-side
 // number. Unique within a file.
 const changeKey = (change) => `${lineNumOf(change)}-${change.type}`;
+
+// The largest line number either side of the file can show, expanded context
+// included: the longer of the old and new file
+function maxLineNumber(file) {
+  const newTotal = file.totalNewLines ?? 0;
+  let oldTotal = newTotal;
+  let max = newTotal;
+  const lastLine = (start, count) => start + count - 1;
+  for (const chunk of file.chunks) {
+    oldTotal += chunk.oldLines - chunk.newLines;
+    max = Math.max(
+      max,
+      lastLine(chunk.oldStart, chunk.oldLines),
+      lastLine(chunk.newStart, chunk.newLines),
+    );
+  }
+  for (const chunk of file.unstagedChunks ?? []) {
+    max = Math.max(
+      max,
+      lastLine(chunk.oldStart, chunk.oldLines),
+      lastLine(chunk.newStart, chunk.newLines),
+    );
+  }
+  return Math.max(max, oldTotal);
+}
 
 // The contiguous changes between two keys, in either order. Null when either
 // key is not in `changes`: a range never crosses a hunk boundary.
@@ -59,12 +131,14 @@ function rangeBetween(changes, fromKey, toKey) {
 }
 
 function HunkHeader({ chunk, colSpan = 3 }) {
+  const [range, scope] = splitHunkHeader(chunk.header);
   return (
     <tr className="diff-hunk-header">
       <td className="line-action" />
       <td className="line-num" />
       <td className="line-content" colSpan={colSpan - 2}>
-        {chunk.header}
+        <span className="hunk-range">{range}</span>
+        {scope && <span className="hunk-context">{scope}</span>}
       </td>
     </tr>
   );
@@ -95,7 +169,7 @@ function HunkActions({
   return (
     <div className="hunk-action-pill">
       <button
-        className="hunk-action-btn"
+        className="hunk-action-btn hunk-action-revert"
         type="button"
         title="Revert hunk"
         aria-label="Revert hunk"
@@ -119,7 +193,7 @@ function HunkActions({
 function UnstagedHunkActions({ filePath, chunkIndex, chunk, onStageHunk }) {
   const handleStage = (e) => {
     e.stopPropagation();
-    onStageHunk(filePath, chunkIndex, chunk.oldStart);
+    onStageHunk(filePath, chunkIndex, chunk.oldStart, chunk.newStart);
   };
 
   return (
@@ -199,6 +273,120 @@ function LineEditInput({ content, onConfirm, onCancel }) {
 // Renders the three diff cells (action / line-num / content) for a single
 // change. Shared by the unified DiffLine and the side-by-side SplitDiffRow so
 // both layouts keep identical highlighting, comment, and inline-edit behavior.
+// Split view wraps long lines, and every visual line of a wrapped line
+// starts at its indent, so nested code keeps its shape. The indentation sits
+// in its own span: inline in unified view; in split view out of the flow
+// (copied all the same, see keepSplitIndent), with --indent (its width in
+// columns) as padding instead. Preserved whitespace in the flow would let a
+// first word too long for the line break after the indentation and leave it
+// alone on a line.
+const TAB_SIZE = 4; // the table's tab-size
+
+// How many leading characters to hang, and how many columns they take: the
+// whole indentation, except on a line with a tab further along, whose tab
+// stops count from the content edge. There the indentation hangs only up
+// to its last full tab stop, so the stops stay where they were.
+function hangingIndent(content) {
+  let cols = 0;
+  let lastStop = { chars: 0, cols: 0 };
+  for (let i = 0; i < content.length; i += 1) {
+    const ch = content[i];
+    if (ch === '\t') cols += TAB_SIZE - (cols % TAB_SIZE);
+    else if (ch === ' ') cols += 1;
+    else return content.includes('\t', i) ? lastStop : { chars: i, cols };
+    if (cols % TAB_SIZE === 0) lastStop = { chars: i + 1, cols };
+  }
+  return { chars: 0, cols: 0 }; // whitespace only: nothing to hang
+}
+
+// Highlighted HTML without its first `count` characters of leading
+// whitespace, which may sit inside a token's span (tags are kept)
+function dropLeadingWhitespace(html, count) {
+  let out = '';
+  let i = 0;
+  let left = count;
+  while (i < html.length && left > 0) {
+    if (html[i] === '<') {
+      const close = html.indexOf('>', i);
+      if (close === -1) break;
+      out += html.slice(i, close + 1);
+      i = close + 1;
+    } else {
+      i += 1;
+      left -= 1;
+    }
+  }
+  return out + html.slice(i);
+}
+
+function LineCode({ content, html }) {
+  const hang = hangingIndent(content);
+  if (hang.chars === 0) {
+    return html ? (
+      <span className="line-code" dangerouslySetInnerHTML={{ __html: html }} />
+    ) : (
+      <span className="line-code">{content}</span>
+    );
+  }
+  return (
+    <span className="line-code" style={{ '--indent': `${hang.cols}ch` }}>
+      <span className="line-indent">{content.slice(0, hang.chars)}</span>
+      {html ? (
+        <span
+          dangerouslySetInnerHTML={{
+            __html: dropLeadingWhitespace(html, hang.chars),
+          }}
+        />
+      ) : (
+        content.slice(hang.chars)
+      )}
+    </span>
+  );
+}
+
+// The split view's indentation is out of the flow, so a selection made with
+// the mouse (a drag from the line's start, a triple-click) begins after it.
+// On copy, a selection that begins right after a line's indentation is
+// widened to include it, so the copied code keeps its whitespace.
+function keepSplitIndent() {
+  const selection = document.getSelection();
+  if (!selection?.rangeCount) return;
+  const range = selection.getRangeAt(0);
+  const start =
+    range.startContainer.nodeType === Node.ELEMENT_NODE
+      ? range.startContainer
+      : range.startContainer.parentElement;
+  const indent = start
+    ?.closest('.diff-table-split .line-code')
+    ?.querySelector(':scope > .line-indent');
+  if (!indent || indent.contains(range.startContainer)) return;
+  const between = document.createRange();
+  between.setStartAfter(indent);
+  between.setEnd(range.startContainer, range.startOffset);
+  if (between.collapsed || between.toString() === '') {
+    range.setStartBefore(indent);
+    selection.removeAllRanges();
+    selection.addRange(range);
+  }
+}
+
+// One copy listener however many cards are mounted
+let copyListenerUsers = 0;
+function useKeepSplitIndent() {
+  useEffect(() => {
+    copyListenerUsers += 1;
+    if (copyListenerUsers === 1) {
+      document.addEventListener('copy', keepSplitIndent, true);
+    }
+    return () => {
+      copyListenerUsers -= 1;
+      if (copyListenerUsers === 0) {
+        document.removeEventListener('copy', keepSplitIndent, true);
+      }
+    };
+  }, []);
+}
+
 function DiffLineCells({
   change,
   filePath,
@@ -212,6 +400,7 @@ function DiffLineCells({
   onConfirmEdit = null,
   onCancelEdit = null,
   displayLineNum = null,
+  isMirror = false,
   groupId = null,
   onRangeDragStart = null,
   inRange = false,
@@ -219,9 +408,15 @@ function DiffLineCells({
   // Canonical line number used for comment keys / add-comment calls (context
   // keys on the new-side number, ln2). `displayLineNum` overrides only the
   // visible number, so the old (left) side of a split can show ln1.
+  // `isMirror` marks that left copy of a context line: its button opens the
+  // same form as the right one, so it stays a mouse target only, out of the
+  // tab order and the accessibility tree.
   const lineNum = lineNumOf(change);
   const shownLineNum = displayLineNum ?? lineNum;
   const lineKey = changeKey(change);
+  // Names the line for assistive tech: a removed line's number is the old one
+  const lineLabel =
+    change.type === 'del' ? `removed line ${lineNum}` : `line ${lineNum}`;
   const rangeClass = inRange ? ' range-selected' : '';
   const canDrag = onRangeDragStart != null && groupId != null;
   // Read back by the document-level drag listener via elementFromPoint
@@ -253,7 +448,9 @@ function DiffLineCells({
           <button
             className="btn-comment"
             title="Add comment (drag for a range)"
-            aria-label="Add comment"
+            aria-label={`Comment on ${lineLabel}`}
+            aria-hidden={isMirror || undefined}
+            tabIndex={isMirror ? -1 : undefined}
             type="button"
             onMouseDown={handleCommentMouseDown}
             onClick={handleCommentClick}
@@ -276,7 +473,7 @@ function DiffLineCells({
               e.stopPropagation();
               onToggleComments?.();
             }}
-            aria-label={`${commentsExpanded ? 'Collapse' : 'Expand'} ${commentCount} comment${commentCount > 1 ? 's' : ''} on line ${lineNum}`}
+            aria-label={`${commentsExpanded ? 'Collapse' : 'Expand'} ${commentCount} comment${commentCount > 1 ? 's' : ''} on ${lineLabel}`}
             title={`${commentCount} comment${commentCount > 1 ? 's' : ''}`}
           >
             <span className="line-num-value">{shownLineNum}</span>
@@ -298,14 +495,7 @@ function DiffLineCells({
           />
         ) : (
           <>
-            {html ? (
-              <span
-                className="line-code"
-                dangerouslySetInnerHTML={{ __html: html }}
-              />
-            ) : (
-              <span className="line-code">{change.content}</span>
-            )}
+            <LineCode content={change.content} html={html} />
             {isLastChange && hunkActionsSlot}
           </>
         )}
@@ -414,6 +604,7 @@ function SplitDiffRow({
           commentsExpanded={leftCommentsExpanded}
           onToggleComments={onToggleLeftComments}
           displayLineNum={left.type === 'context' ? left.ln1 : null}
+          isMirror={left.type === 'context'}
           groupId={groupId}
           onRangeDragStart={onRangeDragStart}
           inRange={leftInRange}
@@ -450,6 +641,174 @@ function SplitDiffRow({
       )}
     </tr>
   );
+}
+
+// Room kept between two cards when one steps down below the other
+const SPLIT_PAIR_GAP = 8;
+
+const SPLIT_CARD_SELECTOR = '.comment-form, .comment-bubble';
+
+// Split view's halves are equal and never scroll sideways, so each card sits
+// over its own half (style.css). In a narrow body a card wider than its half
+// slides left into the old half; where a split row shows cards on both halves
+// and they would cross, the new half's cards step down below the old half's
+// (--pair-shift), so neither covers the other.
+function placeSplitCards(body) {
+  const rightRows = [...body.querySelectorAll('tr.is-right-half')];
+  for (const row of rightRows) {
+    row.cells[0]?.style.removeProperty('--pair-shift');
+    row.cells[0]?.removeAttribute('data-paired');
+  }
+  // Read every pair first, then write, so the layout is worked out once
+  const shifts = [];
+  for (const first of rightRows) {
+    // A split row's card rows: its old half's, then its new half's
+    if (first.previousElementSibling?.classList.contains('is-right-half')) {
+      continue;
+    }
+    const leftCards = [];
+    for (
+      let row = first.previousElementSibling;
+      row?.classList.contains('is-left-half');
+      row = row.previousElementSibling
+    ) {
+      leftCards.push(row.querySelector(SPLIT_CARD_SELECTOR));
+    }
+    if (leftCards.length === 0) continue;
+    const rights = [];
+    for (
+      let row = first;
+      row?.classList.contains('is-right-half');
+      row = row.nextElementSibling
+    ) {
+      rights.push(row);
+    }
+    // Offsets, not client rects: the cards share one cell origin, and an
+    // opening card's animation must not count
+    const left = cardsBox(leftCards);
+    const right = cardsBox(
+      rights.map((r) => r.querySelector(SPLIT_CARD_SELECTOR)),
+    );
+    if (!left || !right) continue;
+    const sideBySide =
+      left.right + SPLIT_PAIR_GAP <= right.left ||
+      right.right + SPLIT_PAIR_GAP <= left.left;
+    if (sideBySide) continue;
+    shifts.push([rights, left.bottom + SPLIT_PAIR_GAP - right.top]);
+  }
+  for (const [rows, shift] of shifts) {
+    if (shift <= 0) continue;
+    for (const row of rows) {
+      row.cells[0]?.style.setProperty('--pair-shift', `${shift}px`);
+      row.cells[0]?.setAttribute('data-paired', '');
+    }
+  }
+}
+
+// Inline cards float over the lines below theirs, so a card near the end of
+// the table would be clipped by the body. The body gets exactly the room the
+// lowest card needs below the table (--card-room), and none when every card
+// fits over the code, instead of a fixed strip whenever any card is open.
+const CARD_SELECTOR =
+  '.comment-form-row .comment-form, .comment-row .comment-bubble';
+const CARD_ROOM_GAP = 12;
+
+function fitCardRoom(body) {
+  const table = body.querySelector('table');
+  const cards = body.querySelectorAll(CARD_SELECTOR);
+  if (!table || cards.length === 0) {
+    body.style.removeProperty('--card-room');
+    return;
+  }
+  const tableBottom = table.getBoundingClientRect().bottom;
+  let overflow = 0;
+  for (const card of cards) {
+    // offsetHeight, not the rect's height: an opening card's scale-in must
+    // not count
+    const bottom = card.getBoundingClientRect().top + card.offsetHeight;
+    overflow = Math.max(overflow, bottom - tableBottom);
+  }
+  const room = overflow > 0 ? Math.ceil(overflow) + CARD_ROOM_GAP : 0;
+  body.style.setProperty('--card-room', `${room}px`);
+}
+
+function cardsBox(cards) {
+  let box = null;
+  for (const card of cards) {
+    if (!card) continue;
+    const left = card.offsetLeft;
+    const top = card.offsetTop;
+    const right = left + card.offsetWidth;
+    const bottom = top + card.offsetHeight;
+    box = box
+      ? {
+          left: Math.min(box.left, left),
+          top: Math.min(box.top, top),
+          right: Math.max(box.right, right),
+          bottom: Math.max(box.bottom, bottom),
+        }
+      : { left, top, right, bottom };
+  }
+  return box;
+}
+
+// How long a jump to a preview comment waits for the preview to load
+const REVEAL_WAIT_MS = 4000;
+
+// What a jump to a comment scrolls to, once its card has opened it
+function revealTarget(card, comment) {
+  if (!card) return null;
+  const id = CSS.escape(String(comment.id));
+  if (comment.lineType === 'file') {
+    return card.querySelector(`.file-comment-row[data-comment-id="${id}"]`);
+  }
+  if (comment.lineType === 'preview') {
+    return previewCommentTarget(
+      card.querySelector('.preview-container'),
+      comment,
+    );
+  }
+  return card.querySelector(
+    `.comment-row[data-comment-id="${id}"] .comment-bubble`,
+  );
+}
+
+// Where focus lands once a comment form, card or the editor closes (see
+// returnFocusTo): { line, lineType } is a diff line, { block } a preview
+// block, { editor } the button that opens it, { file } the file itself
+function focusReturnTarget(card, target) {
+  if (!card) return null;
+  const fileButton = card.querySelector('.file-action-comment');
+  if (target.editor) {
+    return card.querySelector('.file-action-edit') ?? fileButton;
+  }
+  if (target.line != null) {
+    return lineGutterControl(card, target.line, target.lineType) ?? fileButton;
+  }
+  if (target.block != null) {
+    return previewBlockAdd(card, target.block) ?? fileButton;
+  }
+  return fileButton;
+}
+
+// A line's comment count in the gutter, or its + when it has none. In split
+// view a context line shows both halves; its comments live on the new half
+// (the old half's + is a mouse-only mirror).
+function lineGutterControl(card, line, lineType) {
+  const cells = card.querySelectorAll(
+    `.diff-file-body td.line-num[data-comment-line="${line}"][data-comment-type="${lineType}"]`,
+  );
+  for (const cell of cells) {
+    const toggle = cell.querySelector('.line-num-comment-toggle');
+    if (toggle) return toggle;
+  }
+  for (const cell of cells) {
+    const add = cell.previousElementSibling?.querySelector(
+      '.btn-comment:not([tabindex="-1"])',
+    );
+    if (add) return add;
+  }
+  return null;
 }
 
 function getGapKey(gap) {
@@ -493,10 +852,12 @@ function ExpandRow({ gap, expandedData, onExpand, colSpan = 3 }) {
               type="button"
               onClick={() => onExpand(gap, 'all')}
               disabled={isLoading}
-              title={`Expand all ${remaining} hidden lines`}
+              title={`Expand all ${remaining} hidden ${remaining === 1 ? 'line' : 'lines'}`}
             >
               <ChevronsUpDown size={14} strokeWidth={1.5} />
-              {isLoading ? 'Loading\u2026' : `${remaining} lines`}
+              {isLoading
+                ? 'Loading\u2026'
+                : `${remaining} ${remaining === 1 ? 'line' : 'lines'}`}
             </button>
             {showDirectional && (
               <button
@@ -519,8 +880,6 @@ function ExpandRow({ gap, expandedData, onExpand, colSpan = 3 }) {
 
 function DiffViewer({
   file,
-  className,
-  style,
   fileComments,
   activeForm,
   editingComment,
@@ -551,7 +910,13 @@ function DiffViewer({
   const [collapsed, setCollapsed] = useState(false);
   const [viewMode, setViewMode] = useState('diff');
   const [previewBlocks, setPreviewBlocks] = useState(null);
+  // The rendered preview no longer matches the file: it stays on screen
+  // until the fresh one replaces it, so the card never blanks in between
+  const [previewStale, setPreviewStale] = useState(false);
   const [previewLoading, setPreviewLoading] = useState(false);
+  // The diff's height, held while its preview loads so the card (and every
+  // card below it) does not collapse for a frame and spring back
+  const [previewHoldHeight, setPreviewHoldHeight] = useState(null);
   // Whole-file editor over the preview: the text it opened with, or null
   const [editorContent, setEditorContent] = useState(null);
   const [editorOpening, setEditorOpening] = useState(false);
@@ -561,11 +926,31 @@ function DiffViewer({
   const [expandedGaps, setExpandedGaps] = useState({});
   const expandedGapsRef = useRef(expandedGaps);
   const fileContentCache = useRef(null);
+  const cardRef = useRef(null);
+  useKeepSplitIndent();
   const bodyRef = useRef(null);
+  const headerRef = useRef(null);
 
   useEffect(() => {
     expandedGapsRef.current = expandedGaps;
   }, [expandedGaps]);
+
+  // The sticky header's real height, for the scroll margin that keeps a
+  // focused control in this card clear of it: the header wraps to a second
+  // line in a narrow card or for a long path
+  useEffect(() => {
+    const header = headerRef.current;
+    const card = cardRef.current;
+    if (!header || !card) return;
+    const ro = new ResizeObserver(() => {
+      card.style.setProperty(
+        '--file-header-sticky',
+        `${header.offsetHeight}px`,
+      );
+    });
+    ro.observe(header);
+    return () => ro.disconnect();
+  }, []);
 
   // Sync global collapse signal to local state
   const [prevCollapseVersion, setPrevCollapseVersion] =
@@ -582,8 +967,17 @@ function DiffViewer({
     setExpandedGaps({});
     if (editingLine !== null) setEditingLine(null);
     // The rendered preview is built from file content, so it is stale for the
-    // same reason fileContentCache is — drop it and refetch on next view
-    if (previewBlocks !== null) setPreviewBlocks(null);
+    // same reason fileContentCache is: refetched while shown, else on the
+    // next view
+    if (previewBlocks !== null) setPreviewStale(true);
+  }
+
+  // A reviewed mark that lapses (the file changed since) opens the card
+  // again: it collapsed when it was marked, and would hide the new change
+  const [prevReviewed, setPrevReviewed] = useState(isReviewed);
+  if (isReviewed !== prevReviewed) {
+    setPrevReviewed(isReviewed);
+    if (prevReviewed && !isReviewed) setCollapsed(false);
   }
 
   useEffect(() => {
@@ -594,22 +988,55 @@ function DiffViewer({
     const body = bodyRef.current;
     if (!body) return;
     const update = () => {
-      body.style.setProperty('--scroll-x', `${body.scrollLeft}px`);
-      body.style.setProperty('--body-width', `${body.clientWidth}px`);
-      body.style.setProperty('--scroll-width', `${body.scrollWidth}px`);
+      // Measure everything before writing: a read after the first write
+      // would lay out the pill at its old offset and count its overhang
+      const { scrollLeft, clientWidth, scrollWidth } = body;
+      body.style.setProperty('--scroll-x', `${scrollLeft}px`);
+      body.style.setProperty('--body-width', `${clientWidth}px`);
+      body.style.setProperty('--scroll-width', `${scrollWidth}px`);
+    };
+    // A new width moves split cards between sitting side by side and
+    // stepping down, and changes the room they need below the table
+    const resize = () => {
+      update();
+      if (isSplit) placeSplitCards(body);
+      fitCardRoom(body);
     };
     body.addEventListener('scroll', update, { passive: true });
-    const ro = new ResizeObserver(update);
+    const ro = new ResizeObserver(resize);
     ro.observe(body);
-    update();
+    resize();
     return () => {
       body.removeEventListener('scroll', update);
       ro.disconnect();
     };
-  }, []);
+    // Re-measured when the layout flips too: the unified table can overflow
+    // the body where the split one never does
+  }, [isSplit]);
+
+  // Cards are placed again after every render (cards open, close and page
+  // with it) and whenever one resizes (a draft growing): split cards first,
+  // since a stepped-down card needs more room below the table
+  useLayoutEffect(() => {
+    const body = bodyRef.current;
+    if (!body) return;
+    const place = () => {
+      if (isSplit) placeSplitCards(body);
+      fitCardRoom(body);
+    };
+    place();
+    const cards = body.querySelectorAll(CARD_SELECTOR);
+    if (cards.length === 0) return;
+    const ro = new ResizeObserver(place);
+    cards.forEach((card) => ro.observe(card));
+    return () => ro.disconnect();
+  });
 
   const filePath = file.to || file.from;
   const canPreview = isPreviewable(filePath);
+  const pathSlash = filePath.lastIndexOf('/');
+  const fileDir = filePath.slice(0, pathSlash + 1);
+  const fileBase = filePath.slice(pathSlash + 1);
 
   const handleToggleReviewed = useCallback(
     (e) => {
@@ -626,25 +1053,29 @@ function DiffViewer({
 
   // Fetch preview content on demand
   useEffect(() => {
-    if (viewMode !== 'preview' || previewBlocks !== null) return;
+    if (viewMode !== 'preview' || (previewBlocks !== null && !previewStale)) {
+      return;
+    }
     let cancelled = false;
 
     fetchFileContent(filePath)
       .then((content) => {
         if (cancelled) return;
         setPreviewBlocks(renderPreviewBlocks(content, filePath));
+        setPreviewStale(false);
       })
       .catch(() => {
-        if (!cancelled)
-          setPreviewBlocks([
-            {
-              index: 0,
-              type: 'html',
-              html: '<p>Failed to load preview.</p>',
-              srcLine: null,
-              anchorText: '',
-            },
-          ]);
+        if (cancelled) return;
+        setPreviewBlocks([
+          {
+            index: 0,
+            type: 'html',
+            html: '<p>Failed to load preview.</p>',
+            srcLine: null,
+            anchorText: '',
+          },
+        ]);
+        setPreviewStale(false);
       })
       .finally(() => {
         if (!cancelled) setPreviewLoading(false);
@@ -653,7 +1084,7 @@ function DiffViewer({
     return () => {
       cancelled = true;
     };
-  }, [viewMode, filePath, previewBlocks]);
+  }, [viewMode, filePath, previewBlocks, previewStale]);
 
   // Comments for this file, indexed by line+lineType
   const commentMap = useMemo(() => {
@@ -673,6 +1104,13 @@ function DiffViewer({
     return fileComments.filter((c) => c.lineType === 'file');
   }, [fileComments]);
 
+  // Split view's fixed gutters are sized for these (see .diff-table-split)
+  const hasLineComments = Object.keys(commentMap).length > 0;
+  const lineNumDigits = useMemo(
+    () => String(maxLineNumber(file)).length,
+    [file],
+  );
+
   const activeLineKey =
     activeForm &&
     activeForm.file === filePath &&
@@ -689,43 +1127,232 @@ function DiffViewer({
       ? `${editingComment.line}-${editingComment.lineType}`
       : null;
 
+  // Lines opened from their gutter count
   const [expandedCommentLines, setExpandedCommentLines] = useState(
     () => new Set(),
   );
+  // A line's comments fold into its gutter count once its form closes. The
+  // line just posted or saved on stays open ("landed") so the comment is seen
+  // arriving; only one at a time, until another form opens anywhere, a click
+  // lands elsewhere, or Esc
+  const [landedLineKey, setLandedLineKey] = useState(null);
   const [visibleCommentIndexByLine, setVisibleCommentIndexByLine] = useState(
     {},
   );
+
+  const openForm = activeForm ?? editingComment;
+  const [prevOpenForm, setPrevOpenForm] = useState(openForm);
+  if (openForm !== prevOpenForm) {
+    setPrevOpenForm(openForm);
+    if (openForm && landedLineKey !== null) setLandedLineKey(null);
+  }
 
   const isCommentLineExpanded = useCallback(
     (lineKey) =>
       expandedCommentLines.has(lineKey) ||
       lineKey === activeLineKey ||
-      lineKey === editingLineKey,
-    [expandedCommentLines, activeLineKey, editingLineKey],
+      lineKey === editingLineKey ||
+      lineKey === landedLineKey,
+    [expandedCommentLines, activeLineKey, editingLineKey, landedLineKey],
   );
 
-  const toggleCommentLine = useCallback((lineKey) => {
-    setExpandedCommentLines((prev) => {
-      const next = new Set(prev);
-      if (next.has(lineKey)) {
-        next.delete(lineKey);
-      } else {
-        next.add(lineKey);
-      }
-      return next;
-    });
-  }, []);
+  const toggleCommentLine = useCallback(
+    (lineKey) => {
+      const isOpen =
+        expandedCommentLines.has(lineKey) || lineKey === landedLineKey;
+      setLandedLineKey(null);
+      setExpandedCommentLines((prev) => {
+        const next = new Set(prev);
+        if (isOpen) {
+          next.delete(lineKey);
+        } else {
+          next.add(lineKey);
+        }
+        return next;
+      });
+    },
+    [expandedCommentLines, landedLineKey],
+  );
 
-  useEffect(() => {
-    if (expandedCommentLines.size === 0) return;
-    function handleKeyDown(e) {
-      if (e.key === 'Escape') {
-        setExpandedCommentLines(new Set());
+  // --- Focus once a comment (or the editor) closes ---
+  // A form or card that closes under the focus would drop it to <body>, and
+  // the next Tab would start over from the sidebar. Focus moves to what stays
+  // on screen instead: the line's gutter count (the landed card stays open),
+  // or its + once no comment is left; for a file comment the header's comment
+  // button, for a preview comment its block's +, for the editor its button.
+  // Only when focus was in this card: a comment deleted from the Comments
+  // popover leaves focus there.
+  const [focusReturn, setFocusReturn] = useState(null);
+  const returnFocusTo = useCallback(
+    (target) => {
+      const focusCard = document.activeElement?.closest('.diff-file');
+      if (focusCard?.dataset.filePath === filePath) setFocusReturn(target);
+    },
+    [filePath],
+  );
+
+  // Each target is a new object, so this runs once per close, right after
+  // the render that removed the form or card
+  useLayoutEffect(() => {
+    if (!focusReturn) return;
+    // Focus that already went somewhere (a click elsewhere) stays there
+    const active = document.activeElement;
+    if (active && active !== document.body) return;
+    focusReturnTarget(cardRef.current, focusReturn)?.focus();
+  }, [focusReturn]);
+
+  // A line left pending by an inline edit (see handleConfirmEditLine): on
+  // every render until this card shows the line. The edit still open means
+  // wait; focus elsewhere means the reader moved on (focusReturn.js also
+  // drops it the moment they press or focus anything else).
+  useLayoutEffect(() => {
+    const pending = pendingLineFor(filePath);
+    if (!pending) return;
+    const active = document.activeElement;
+    if (active && active !== document.body) {
+      if (!active.closest('.line-edit-wrap')) clearPendingLine();
+      return;
+    }
+    const card = cardRef.current;
+    if (!card?.querySelector('.diff-file-body td.line-num')) return;
+    // An edited context line comes back as an added one, and an added line
+    // edited back to its old text as a context one; with no line left to
+    // land on, the file's comment button
+    const control =
+      lineGutterControl(card, pending.line, pending.lineType) ??
+      lineGutterControl(card, pending.line, 'add') ??
+      lineGutterControl(card, pending.line, 'context') ??
+      card.querySelector('.file-action-comment');
+    clearPendingLine();
+    control?.focus();
+  });
+
+  const lineFormKey = activeLineKey || editingLineKey;
+  const lineForm = activeLineKey ? activeForm : editingComment;
+  const handleSubmitLineComment = useCallback(
+    (content, ...rest) => {
+      if (lineFormKey && content.trim()) {
+        // Show the comment that just landed: a new one is appended to the
+        // line's list, a saved one keeps its place
+        const lineComments = commentMap[lineFormKey] ?? [];
+        const landedIndex = editingComment
+          ? lineComments.findIndex((c) => c.id === editingComment.id)
+          : lineComments.length;
+        setVisibleCommentIndexByLine((prev) => ({
+          ...prev,
+          [lineFormKey]: Math.max(0, landedIndex),
+        }));
+        setLandedLineKey(lineFormKey);
+        returnFocusTo({ line: lineForm.line, lineType: lineForm.lineType });
       }
+      onSubmitComment(content, ...rest);
+    },
+    [
+      lineFormKey,
+      lineForm,
+      commentMap,
+      editingComment,
+      onSubmitComment,
+      returnFocusTo,
+    ],
+  );
+
+  const handleCancelLineForm = useCallback(() => {
+    if (lineForm) {
+      returnFocusTo({ line: lineForm.line, lineType: lineForm.lineType });
+    }
+    onCancelForm();
+  }, [lineForm, onCancelForm, returnFocusTo]);
+
+  const handleDeleteComment = useCallback(
+    (id) => {
+      const comment = fileComments?.find((c) => c.id === id);
+      if (comment?.lineType === 'file') {
+        returnFocusTo({ file: true });
+      } else if (comment?.lineType === 'preview') {
+        returnFocusTo(previewFocusTarget(document.activeElement));
+      } else if (comment) {
+        returnFocusTo({ line: comment.line, lineType: comment.lineType });
+      }
+      onDeleteComment(id);
+    },
+    [fileComments, onDeleteComment, returnFocusTo],
+  );
+
+  const handleSubmitFileComment = useCallback(
+    (content) => {
+      if (content.trim()) returnFocusTo({ file: true });
+      onSubmitComment(content);
+    },
+    [onSubmitComment, returnFocusTo],
+  );
+
+  const handleCancelFileForm = useCallback(() => {
+    returnFocusTo({ file: true });
+    onCancelForm();
+  }, [onCancelForm, returnFocusTo]);
+
+  const handleSubmitPreviewComment = useCallback(
+    (content, ...rest) => {
+      if (content.trim()) {
+        returnFocusTo(previewFocusTarget(document.activeElement));
+      }
+      onSubmitComment(content, ...rest);
+    },
+    [onSubmitComment, returnFocusTo],
+  );
+
+  const handleCancelPreviewForm = useCallback(() => {
+    returnFocusTo(previewFocusTarget(document.activeElement));
+    onCancelForm();
+  }, [onCancelForm, returnFocusTo]);
+
+  // Esc folds every open card, unless a layer above took it (a popover,
+  // panel, dialog or comment form handles its Esc first and prevents its
+  // default), so one Esc closes only the topmost thing
+  const hasOpenLines = expandedCommentLines.size > 0 || landedLineKey !== null;
+  useEffect(() => {
+    if (!hasOpenLines) return;
+    function handleKeyDown(e) {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      setExpandedCommentLines(new Set());
+      setLandedLineKey(null);
     }
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [expandedCommentLines]);
+  }, [hasOpenLines]);
+
+  // A click anywhere but the landed card lets it fold away. This card's own
+  // gutter counts are left to toggleCommentLine, which closes or swaps the
+  // line itself; another card's count is a click elsewhere. On click, not
+  // pointerdown: folding drops this body's bottom room, which would shift the
+  // cards below between press and release and lose the click
+  const landedCommentIds = useMemo(
+    () =>
+      new Set(
+        (landedLineKey ? commentMap[landedLineKey] : null)?.map((c) =>
+          String(c.id),
+        ),
+      ),
+    [landedLineKey, commentMap],
+  );
+  useEffect(() => {
+    if (landedLineKey === null) return;
+    function handleClick(e) {
+      const target = e.target instanceof Element ? e.target : null;
+      if (
+        target?.closest('.line-num-comment-toggle') &&
+        bodyRef.current?.contains(target)
+      ) {
+        return;
+      }
+      const row = target?.closest('.comment-row');
+      if (row && landedCommentIds.has(row.dataset.commentId)) return;
+      setLandedLineKey(null);
+    }
+    document.addEventListener('click', handleClick, true);
+    return () => document.removeEventListener('click', handleClick, true);
+  }, [landedLineKey, landedCommentIds]);
 
   const getVisibleCommentIndex = useCallback(
     (lineKey, lineComments) => {
@@ -862,58 +1489,143 @@ function DiffViewer({
       );
     };
 
+    // Esc drops the drag alone (see the Esc that folds cards)
     const handleKeyDown = (e) => {
-      if (e.key === 'Escape') stop();
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      stop();
     };
 
     document.addEventListener('mousemove', handleMouseMove);
     document.addEventListener('mouseup', handleMouseUp);
-    document.addEventListener('keydown', handleKeyDown);
+    document.addEventListener('keydown', handleKeyDown, true);
     return () => {
       document.removeEventListener('mousemove', handleMouseMove);
       document.removeEventListener('mouseup', handleMouseUp);
-      document.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('keydown', handleKeyDown, true);
     };
   }, [isDraggingRange, findRange, filePath, onAddComment]);
 
   const toggleCollapse = useCallback(() => setCollapsed((c) => !c), []);
 
+  const showViewMode = useCallback(
+    (next) => {
+      // The whole-file editor lives in the preview branch; switching away
+      // would unmount it under the user
+      if (editorContent !== null || next === viewMode) return;
+      if (next === 'preview' && previewBlocks === null) {
+        setPreviewHoldHeight(bodyRef.current?.offsetHeight || null);
+        setPreviewLoading(true);
+      }
+      setViewMode(next);
+    },
+    [editorContent, previewBlocks, viewMode],
+  );
+
   const handleToggleViewMode = useCallback(
     (e) => {
       e.stopPropagation();
-      // The whole-file editor lives in the preview branch; switching away
-      // would unmount it under the user
-      if (editorContent !== null) return;
-      setViewMode((v) => {
-        const next = v === 'diff' ? 'preview' : 'diff';
-        if (next === 'preview' && previewBlocks === null) {
-          setPreviewLoading(true);
-        }
-        return next;
-      });
+      showViewMode(viewMode === 'diff' ? 'preview' : 'diff');
     },
-    [editorContent, previewBlocks],
+    [showViewMode, viewMode],
   );
+
+  // --- Jump to a comment (from the Comments popover, see revealComment) ---
+  // The body expands, switches to the view the comment shows in and opens
+  // its line's card on that comment; once that has rendered (a preview
+  // first loads), the comment is scrolled into view, or the file when it
+  // cannot be shown (its line is in context that is no longer expanded).
+  const pendingRevealRef = useRef(null);
+  const [revealCount, setRevealCount] = useState(0);
+  const revealCommentHere = useCallback(
+    (comment) => {
+      setCollapsed(false);
+      if (comment.lineType === 'preview') {
+        showViewMode('preview');
+      } else if (comment.lineType !== 'file') {
+        showViewMode('diff');
+        const lineKey = `${comment.line}-${comment.lineType}`;
+        const index = (commentMap[lineKey] ?? []).findIndex(
+          (c) => c.id === comment.id,
+        );
+        if (index >= 0) {
+          setVisibleCommentIndexByLine((prev) => ({
+            ...prev,
+            [lineKey]: index,
+          }));
+        }
+        setExpandedCommentLines((prev) =>
+          prev.has(lineKey) ? prev : new Set(prev).add(lineKey),
+        );
+      }
+      pendingRevealRef.current = {
+        comment,
+        until: performance.now() + REVEAL_WAIT_MS,
+      };
+      // Renders even when everything above was already in place
+      setRevealCount((count) => count + 1);
+    },
+    [commentMap, showViewMode],
+  );
+
+  useEffect(() => {
+    const card = cardRef.current;
+    if (!card) return;
+    const handleReveal = (e) => revealCommentHere(e.detail);
+    card.addEventListener(REVEAL_COMMENT_EVENT, handleReveal);
+    return () => card.removeEventListener(REVEAL_COMMENT_EVENT, handleReveal);
+  }, [revealCommentHere]);
+
+  useEffect(() => {
+    const pending = pendingRevealRef.current;
+    if (!pending) return;
+    const target = revealTarget(cardRef.current, pending.comment);
+    if (!target && previewLoading && performance.now() < pending.until) {
+      return;
+    }
+    pendingRevealRef.current = null;
+    (target ?? cardRef.current).scrollIntoView({
+      behavior: scrollBehavior(),
+      block: target ? 'center' : 'start',
+    });
+  }, [revealCount, previewLoading, previewBlocks]);
 
   const handleStartEditLine = useCallback((lineNum, lineType, content) => {
     setEditingLine({ lineNum, lineType, content });
   }, []);
 
+  // Once the edit closes, focus goes back to the line's gutter control. An
+  // applied edit reloads the diffs and re-mounts this card, so the line is
+  // focused by whichever card shows it next (the pending-line effect).
   const handleConfirmEditLine = useCallback(
     async (lineNum, newContent) => {
+      if (cardRef.current?.contains(document.activeElement)) {
+        focusLineWhenShown({
+          filePath,
+          line: lineNum,
+          lineType: editingLine?.lineType,
+        });
+      }
       try {
         await onEditLine(filePath, lineNum, newContent);
         setEditingLine(null);
       } catch {
         // keep editing active on error so the user can retry
+        clearPendingLine();
       }
     },
-    [filePath, onEditLine],
+    [filePath, onEditLine, editingLine],
   );
 
   const handleCancelEditLine = useCallback(() => {
+    if (editingLine) {
+      returnFocusTo({
+        line: editingLine.lineNum,
+        lineType: editingLine.lineType,
+      });
+    }
     setEditingLine(null);
-  }, []);
+  }, [editingLine, returnFocusTo]);
 
   const handleRevertFile = useCallback(
     (e) => {
@@ -950,15 +1662,23 @@ function DiffViewer({
     [editorContent, editorOpening, filePath, onNotify],
   );
 
+  // Closing the editor returns focus to the button that opened it
+  // The editor disables itself while saving, so whether focus was in this
+  // card is read before the save, not after
   const handleSaveEditor = useCallback(
     async (content) => {
+      const hadFocus = cardRef.current?.contains(document.activeElement);
       await onSaveFile(filePath, content);
+      if (hadFocus) setFocusReturn({ editor: true });
       setEditorContent(null);
     },
     [filePath, onSaveFile],
   );
 
-  const handleCloseEditor = useCallback(() => setEditorContent(null), []);
+  const handleCloseEditor = useCallback(() => {
+    returnFocusTo({ editor: true });
+    setEditorContent(null);
+  }, [returnFocusTo]);
 
   const handleUnstageFile = useCallback(
     (e) => {
@@ -1092,15 +1812,17 @@ function DiffViewer({
             lineNum,
             lineType: 'context',
             colSpan,
+            // Split view puts a context line's comments on the new side
+            side: isSplit ? 'right' : null,
             keyPrefix: `exp${lineNum}-`,
             commentMap,
             activeForm,
             editingComment,
             filePath,
-            onSubmitComment,
-            onCancelForm,
+            onSubmitComment: handleSubmitLineComment,
+            onCancelForm: handleCancelLineForm,
             onEditComment,
-            onDeleteComment,
+            onDeleteComment: handleDeleteComment,
             isCommentLineExpanded,
             getVisibleCommentIndex,
             onShiftVisibleComment: shiftVisibleComment,
@@ -1169,27 +1891,32 @@ function DiffViewer({
 
   return (
     <div
-      className={`diff-file${className ? ` ${className}` : ''}`}
-      style={style}
+      ref={cardRef}
+      className={`diff-file${isReviewed ? ' is-reviewed' : ''}`}
       id={`file-${slugify(filePath)}`}
       data-file-path={filePath}
     >
       <div
+        ref={headerRef}
         className={`diff-file-header ${collapsed ? 'collapsed' : ''}`}
         onClick={toggleCollapse}
       >
-        <span className={`file-status ${file.status}`}>{file.status}</span>
+        <span className={`file-status ${file.status}`}>
+          {STATUS_LABELS[file.status] ?? file.status}
+        </span>
         <MarqueeFileName title={filePath} className="file-path">
-          {filePath}
+          {fileDir && <span className="file-path-dir">{fileDir}</span>}
+          <span className="file-path-base">{fileBase}</span>
         </MarqueeFileName>
         <span className="file-stats">
           {file.additions > 0 && <span className="add">+{file.additions}</span>}
-          {file.deletions > 0 && <span className="del">-{file.deletions}</span>}
+          {file.deletions > 0 && <span className="del">−{file.deletions}</span>}
         </span>
         {canPreview && (
           <button
             className="view-mode-toggle"
             type="button"
+            data-mode={viewMode}
             onClick={handleToggleViewMode}
             disabled={editorContent !== null}
             title={editorContent !== null ? 'Finish editing first' : undefined}
@@ -1205,13 +1932,7 @@ function DiffViewer({
             >
               Preview
             </span>
-            <span
-              className="view-mode-thumb"
-              style={{
-                transform:
-                  viewMode === 'preview' ? 'translateX(100%)' : 'translateX(0)',
-              }}
-            />
+            <span className="view-mode-thumb" aria-hidden="true" />
           </button>
         )}
         <div className="file-actions">
@@ -1223,23 +1944,23 @@ function DiffViewer({
               aria-label="Copy file content"
               onClick={handleCopyFile}
             >
-              <Copy size={18} strokeWidth={1.5} />
+              <Copy size={16} strokeWidth={1.75} />
             </button>
           )}
           {viewMode === 'preview' && onSaveFile && (
             <button
-              className={`file-action-btn${editorContent !== null ? ' is-active' : ''}`}
+              className={`file-action-btn file-action-edit${editorContent !== null ? ' is-active' : ''}`}
               type="button"
               title="Edit file"
               aria-label="Edit file"
               onClick={handleOpenEditor}
               disabled={editorOpening}
             >
-              <Pencil size={18} strokeWidth={1.5} />
+              <Pencil size={16} strokeWidth={1.75} />
             </button>
           )}
           <button
-            className={`file-action-btn${fileLevelComments.length > 0 ? ' has-file-comments' : ''}`}
+            className={`file-action-btn file-action-comment${fileLevelComments.length > 0 ? ' has-file-comments' : ''}`}
             type="button"
             title="Add file comment"
             aria-label="Add file comment"
@@ -1248,7 +1969,7 @@ function DiffViewer({
               onAddComment(filePath, 0, 'file');
             }}
           >
-            <MessageSquarePlus size={18} strokeWidth={1.5} />
+            <MessageSquarePlus size={16} strokeWidth={1.75} />
             {fileLevelComments.length > 0 && (
               <span className="file-comment-badge">
                 {fileLevelComments.length}
@@ -1262,21 +1983,17 @@ function DiffViewer({
             aria-label={isReviewed ? 'Mark as unreviewed' : 'Mark as reviewed'}
             onClick={handleToggleReviewed}
           >
-            {isReviewed ? (
-              <CheckCircle size={18} strokeWidth={1.5} />
-            ) : (
-              <Circle size={18} strokeWidth={1.5} />
-            )}
+            <ReviewedMark />
           </button>
           {onRevertFile && (
             <button
-              className="file-action-btn"
+              className="file-action-btn file-action-revert"
               type="button"
               title="Revert file"
               aria-label="Revert file"
               onClick={handleRevertFile}
             >
-              <RotateCcw size={18} strokeWidth={1.5} />
+              <RotateCcw size={16} strokeWidth={1.75} />
             </button>
           )}
           {onUnstageFile && (
@@ -1287,23 +2004,16 @@ function DiffViewer({
               aria-label="Unstage file"
               onClick={handleUnstageFile}
             >
-              <MinusCircle size={18} strokeWidth={1.5} />
+              <MinusCircle size={16} strokeWidth={1.75} />
             </button>
           )}
           <button
             className="file-action-btn file-action-collapse"
             type="button"
-            title={collapsed ? 'Expand' : 'Collapse'}
+            title={collapsed ? 'Expand file' : 'Collapse file'}
             aria-label={collapsed ? 'Expand file' : 'Collapse file'}
           >
-            <ChevronUp
-              size={18}
-              strokeWidth={1.5}
-              style={{
-                transform: collapsed ? 'rotate(180deg)' : 'none',
-                transition: 'transform 0.2s',
-              }}
-            />
+            <ChevronUp size={16} strokeWidth={1.75} />
           </button>
         </div>
       </div>
@@ -1323,8 +2033,8 @@ function DiffViewer({
                 <FileCommentForm
                   key={`edit-${c.id}`}
                   initialContent={c.content}
-                  onSubmit={onSubmitComment}
-                  onCancel={onCancelForm}
+                  onSubmit={handleSubmitFileComment}
+                  onCancel={handleCancelFileForm}
                 />
               );
             }
@@ -1333,7 +2043,7 @@ function DiffViewer({
                 key={c.id}
                 comment={c}
                 onEdit={onEditComment}
-                onDelete={onDeleteComment}
+                onDelete={handleDeleteComment}
               />
             );
           })}
@@ -1342,8 +2052,8 @@ function DiffViewer({
             activeForm.lineType === 'file' &&
             !editingComment && (
               <FileCommentForm
-                onSubmit={onSubmitComment}
-                onCancel={onCancelForm}
+                onSubmit={handleSubmitFileComment}
+                onCancel={handleCancelFileForm}
               />
             )}
         </div>
@@ -1352,14 +2062,32 @@ function DiffViewer({
       <div
         ref={bodyRef}
         className={`diff-file-body ${collapsed ? 'collapsed' : ''}`}
+        style={
+          previewLoading && previewHoldHeight
+            ? { minHeight: previewHoldHeight }
+            : undefined
+        }
       >
         {viewMode === 'diff' ? (
           file.isBinary ? (
             <div className="binary-notice">Binary file not shown</div>
           ) : (
             <table
-              className={`diff-table${isSplit ? ' diff-table-split' : ''}`}
+              className={`diff-table${isSplit ? ` diff-table-split${hasLineComments ? ' has-line-comments' : ''}` : ''}`}
+              style={
+                isSplit ? { '--line-num-digits': lineNumDigits } : undefined
+              }
             >
+              {isSplit && (
+                <colgroup>
+                  <col className="split-col-action" />
+                  <col className="split-col-num" />
+                  <col className="split-col-content" />
+                  <col className="split-col-action" />
+                  <col className="split-col-num" />
+                  <col className="split-col-content" />
+                </colgroup>
+              )}
               {gapsByAfterChunk[-1] && renderGap(gapsByAfterChunk[-1])}
               {file.chunks.map((chunk, ci) => (
                 <Fragment key={ci}>
@@ -1372,10 +2100,10 @@ function DiffViewer({
                       activeForm={activeForm}
                       editingComment={editingComment}
                       onAddComment={onAddComment}
-                      onSubmitComment={onSubmitComment}
-                      onCancelForm={onCancelForm}
+                      onSubmitComment={handleSubmitLineComment}
+                      onCancelForm={handleCancelLineForm}
                       onEditComment={onEditComment}
-                      onDeleteComment={onDeleteComment}
+                      onDeleteComment={handleDeleteComment}
                       onUnstageHunk={onUnstageHunk}
                       onRevertHunk={onRevertHunk}
                       editingLine={editingLine}
@@ -1400,8 +2128,11 @@ function DiffViewer({
                     <tr>
                       <td className="line-action" />
                       <td className="line-num" />
-                      <td className="line-content" colSpan={isSplit ? 4 : 1}>
-                        UNSTAGED CHANGES
+                      <td
+                        className="line-content unstaged-section-title"
+                        colSpan={isSplit ? 4 : 1}
+                      >
+                        Unstaged changes
                       </td>
                     </tr>
                   </tbody>
@@ -1446,7 +2177,7 @@ function DiffViewer({
             onCancel={handleCloseEditor}
           />
         ) : previewLoading ? (
-          <div className="preview-loading">Loading preview...</div>
+          <div className="preview-loading">Loading preview…</div>
         ) : (
           <PreviewBody
             blocks={previewBlocks}
@@ -1455,10 +2186,10 @@ function DiffViewer({
             activeForm={activeForm}
             editingComment={editingComment}
             onAddPreviewComment={onAddPreviewComment}
-            onSubmitComment={onSubmitComment}
-            onCancelForm={onCancelForm}
+            onSubmitComment={handleSubmitPreviewComment}
+            onCancelForm={handleCancelPreviewForm}
             onEditComment={onEditComment}
-            onDeleteComment={onDeleteComment}
+            onDeleteComment={handleDeleteComment}
           />
         )}
       </div>
@@ -1466,15 +2197,17 @@ function DiffViewer({
   );
 }
 
-// Builds the full-width comment bubble / form rows shown beneath a diff line.
-// Shared by both the unified and split layouts; `colSpan` covers the table
-// width (3 unified, 6 split) and `keyPrefix` keeps React keys unique when a
-// split row renders comments for both its sides.
+// Builds the comment bubble / form rows shown beneath a diff line. Shared by
+// both the unified and split layouts; `colSpan` covers the table width (3
+// unified, 6 split), `side` ('left' / 'right', split only) keeps a card in the
+// half its line is in, and `keyPrefix` keeps React keys unique when a split
+// row renders comments for both its sides.
 function lineCommentRows({
   lineKey,
   lineNum,
   lineType,
   colSpan = 3,
+  side = null,
   keyPrefix = '',
   commentMap,
   activeForm,
@@ -1502,6 +2235,7 @@ function lineCommentRows({
         <CommentForm
           key={`${keyPrefix}edit-${visibleComment.id}`}
           colSpan={colSpan}
+          side={side}
           initialContent={visibleComment.content}
           onSubmit={onSubmitComment}
           onCancel={onCancelForm}
@@ -1513,6 +2247,7 @@ function lineCommentRows({
         <CommentBubble
           key={`${keyPrefix}comment-${visibleComment.id}`}
           colSpan={colSpan}
+          side={side}
           comment={visibleComment}
           onEdit={onEditComment}
           onDelete={onDeleteComment}
@@ -1537,6 +2272,7 @@ function lineCommentRows({
       <CommentForm
         key={`${keyPrefix}new-${lineKey}`}
         colSpan={colSpan}
+        side={side}
         initialContent=""
         onSubmit={onSubmitComment}
         onCancel={onCancelForm}
@@ -1615,7 +2351,10 @@ function ChunkRows({
     const commentCount = lineComments?.length || 0;
     const commentsExpanded = isCommentLineExpanded(lineKey);
 
-    const isEditingThisLine = editingLine?.lineNum === lineNum;
+    // The edit is on the new side: a removed line with the same number is
+    // another line
+    const isEditingThisLine =
+      change.type !== 'del' && editingLine?.lineNum === lineNum;
     rows.push(
       <DiffLine
         key={`line-${i}`}
@@ -1825,6 +2564,7 @@ function SplitChunkRows({
           lineNum: leftLineNum,
           lineType: left.type,
           colSpan: SPLIT_COLSPAN,
+          side: 'left',
           keyPrefix: `l${i}-`,
           commentMap,
           activeForm,
@@ -1847,6 +2587,7 @@ function SplitChunkRows({
           lineNum: rightLineNum,
           lineType: right.type,
           colSpan: SPLIT_COLSPAN,
+          side: 'right',
           keyPrefix: `r${i}-`,
           commentMap,
           activeForm,

@@ -1,6 +1,8 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import Root from './Root';
+import './themes.css';
+import './fonts.css';
 import './style.css';
 
 // Auto-hide scrollbars — show only while scrolling

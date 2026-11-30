@@ -30,6 +30,7 @@ staging notes.md        # preview one markdown / html file
 - Stage, unstage, revert per hunk. Commit and push.
 - Markdown and HTML preview, with comments on the rendered page.
 - Review state survives a reopen.
+- Themes: twelve built in, or make your own with a live editor that checks contrast. Pick the interface and code fonts and the code size separately; all fonts ship with the app. Press `t` to flip light and dark, `T` for the appearance panel.
 - Switch between sibling repos and worktrees.
 - VS Code extension in [`vscode-staging/`](vscode-staging).
 

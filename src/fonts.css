@@ -1,0 +1,118 @@
+/*
+ * === FONTS ===
+ *
+ * Every family is bundled with the app (no font CDN: staging makes no network
+ * calls of its own). A face is only downloaded from the local server once
+ * something on screen uses it, so offering many costs nothing until picked.
+ *
+ * `data-ui-font` / `data-code-font` on <html> (or on a picker sample) choose
+ * the family; the ids must match FONTS in src/utils/appearance.js.
+ */
+
+@import '@fontsource-variable/geist';
+@import '@fontsource-variable/inter';
+@import '@fontsource-variable/ibm-plex-sans';
+@import '@fontsource-variable/instrument-sans';
+@import '@fontsource-variable/mona-sans';
+@import '@fontsource-variable/onest';
+@import '@fontsource-variable/atkinson-hyperlegible-next';
+
+@import '@fontsource-variable/geist-mono';
+@import '@fontsource-variable/geist-mono/wght-italic.css';
+@import '@fontsource-variable/jetbrains-mono';
+@import '@fontsource-variable/jetbrains-mono/wght-italic.css';
+@import '@fontsource/ibm-plex-mono/400.css';
+@import '@fontsource/ibm-plex-mono/400-italic.css';
+@import '@fontsource/ibm-plex-mono/500.css';
+@import '@fontsource/ibm-plex-mono/600.css';
+@import '@fontsource/ibm-plex-mono/700.css';
+@import '@fontsource-variable/fira-code';
+@import '@fontsource-variable/victor-mono';
+@import '@fontsource-variable/victor-mono/wght-italic.css';
+@import '@fontsource/commit-mono/400.css';
+@import '@fontsource/commit-mono/400-italic.css';
+@import '@fontsource/commit-mono/500.css';
+@import '@fontsource/commit-mono/600.css';
+@import '@fontsource/commit-mono/700.css';
+@import '@fontsource-variable/martian-mono';
+@import '@fontsource/monaspace-neon/400.css';
+@import '@fontsource/monaspace-neon/400-italic.css';
+@import '@fontsource/monaspace-neon/500.css';
+@import '@fontsource/monaspace-neon/600.css';
+@import '@fontsource/monaspace-neon/700.css';
+@import '@fontsource-variable/spline-sans-mono';
+@import '@fontsource-variable/spline-sans-mono/wght-italic.css';
+
+:root {
+  --font-stack-ui:
+    ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-stack-code:
+    ui-monospace, 'SF Mono', 'Cascadia Mono', Menlo, Consolas, monospace;
+
+  --font-ui: 'Geist Variable', var(--font-stack-ui);
+  --font-code: 'Geist Mono Variable', var(--font-stack-code);
+  --code-size: 13px;
+  --code-ligatures: none;
+}
+
+/* --- Interface --- */
+[data-ui-font='geist'] {
+  --font-ui: 'Geist Variable', var(--font-stack-ui);
+}
+[data-ui-font='inter'] {
+  --font-ui: 'Inter Variable', var(--font-stack-ui);
+}
+[data-ui-font='plex-sans'] {
+  --font-ui: 'IBM Plex Sans Variable', var(--font-stack-ui);
+}
+[data-ui-font='instrument'] {
+  --font-ui: 'Instrument Sans Variable', var(--font-stack-ui);
+}
+[data-ui-font='mona'] {
+  --font-ui: 'Mona Sans Variable', var(--font-stack-ui);
+}
+[data-ui-font='onest'] {
+  --font-ui: 'Onest Variable', var(--font-stack-ui);
+}
+[data-ui-font='atkinson'] {
+  --font-ui: 'Atkinson Hyperlegible Next Variable', var(--font-stack-ui);
+}
+[data-ui-font='system'] {
+  --font-ui: var(--font-stack-ui);
+}
+
+/* --- Code --- */
+[data-code-font='geist-mono'] {
+  --font-code: 'Geist Mono Variable', var(--font-stack-code);
+}
+[data-code-font='jetbrains-mono'] {
+  --font-code: 'JetBrains Mono Variable', var(--font-stack-code);
+}
+[data-code-font='plex-mono'] {
+  --font-code: 'IBM Plex Mono', var(--font-stack-code);
+}
+[data-code-font='fira-code'] {
+  --font-code: 'Fira Code Variable', var(--font-stack-code);
+}
+[data-code-font='victor-mono'] {
+  --font-code: 'Victor Mono Variable', var(--font-stack-code);
+}
+[data-code-font='commit-mono'] {
+  --font-code: 'Commit Mono', var(--font-stack-code);
+}
+[data-code-font='martian-mono'] {
+  --font-code: 'Martian Mono Variable', var(--font-stack-code);
+}
+[data-code-font='monaspace-neon'] {
+  --font-code: 'Monaspace Neon', var(--font-stack-code);
+}
+[data-code-font='spline-mono'] {
+  --font-code: 'Spline Sans Mono Variable', var(--font-stack-code);
+}
+[data-code-font='system-mono'] {
+  --font-code: var(--font-stack-code);
+}
+
+[data-ligatures='on'] {
+  --code-ligatures: normal;
+}

@@ -1,21 +1,38 @@
-import { useState, useEffect, useRef, useMemo, memo } from 'react';
+import { useRef, useMemo, memo } from 'react';
+import { useDismissablePopover } from '../hooks/useDismissablePopover';
 
 const STATS_POPOVER_ID = 'progress-stats-popover';
 
+// Ring plus a check that draws in once every file is reviewed. Both are
+// always rendered and move by transition, so the page never animates on load
 function ProgressRing({ reviewed, total }) {
-  const size = 20;
-  const stroke = 2.5;
+  const size = 18;
+  const stroke = 2;
   const radius = (size - stroke) / 2;
   const circumference = radius * 2 * Math.PI;
   const progress = total > 0 ? reviewed / total : 0;
   const strokeDashoffset = circumference - progress * circumference;
+  const complete = total > 0 && reviewed >= total;
 
   return (
-    <svg className="progress-ring-svg" width={size} height={size}>
+    <svg
+      className={`progress-ring-svg${complete ? ' is-complete' : ''}`}
+      width={size}
+      height={size}
+      viewBox={`0 0 ${size} ${size}`}
+      aria-hidden="true"
+    >
+      <circle
+        className="progress-ring-track"
+        fill="none"
+        strokeWidth={stroke}
+        r={radius}
+        cx={size / 2}
+        cy={size / 2}
+      />
       <circle
         className="progress-ring-fill"
-        stroke="var(--accent)"
-        fill="transparent"
+        fill="none"
         strokeWidth={stroke}
         strokeDasharray={`${circumference} ${circumference}`}
         strokeDashoffset={strokeDashoffset}
@@ -25,53 +42,44 @@ function ProgressRing({ reviewed, total }) {
         cy={size / 2}
         transform={`rotate(-90 ${size / 2} ${size / 2})`}
       />
+      <path
+        className="progress-ring-check"
+        d="M5.75 9.25 8 11.5l4.25-4.5"
+        fill="none"
+        strokeWidth={1.75}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        pathLength="1"
+      />
     </svg>
   );
 }
 
-function StatsPopover({ id, additions, deletions, onClose }) {
-  const popoverRef = useRef(null);
-
-  useEffect(() => {
-    function handleClickOutside(e) {
-      if (popoverRef.current && !popoverRef.current.contains(e.target)) {
-        onClose();
-      }
-    }
-
-    function handleKeyDown(e) {
-      if (e.key === 'Escape') {
-        onClose();
-      }
-    }
-
-    document.addEventListener('mousedown', handleClickOutside);
-    document.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', handleClickOutside);
-      document.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [onClose]);
-
+function StatsPopover({ id, additions, deletions }) {
   return (
     <div
       id={id}
-      ref={popoverRef}
       className="stats-popover"
       role="dialog"
       aria-label="Line change statistics"
     >
       {additions > 0 && <span className="add">+{additions}</span>}
-      {additions > 0 && deletions > 0 && <span className="stats-sep">/</span>}
       {deletions > 0 && <span className="del">-{deletions}</span>}
-      {additions === 0 && deletions === 0 && <span>No changes</span>}
+      {additions === 0 && deletions === 0 && (
+        <span className="stats-empty">No line changes</span>
+      )}
     </div>
   );
 }
 
 function ProgressRingWithStats({ files, reviewedFiles }) {
-  const [showStats, setShowStats] = useState(false);
+  const wrapRef = useRef(null);
   const triggerRef = useRef(null);
+  const {
+    isOpen: showStats,
+    toggle: toggleStats,
+    onKeyDown,
+  } = useDismissablePopover({ wrapRef, triggerRef });
 
   const stats = useMemo(() => {
     return {
@@ -82,24 +90,13 @@ function ProgressRingWithStats({ files, reviewedFiles }) {
     };
   }, [files, reviewedFiles]);
 
-  const handleClick = () => {
-    setShowStats((prev) => !prev);
-  };
-
-  const handleCloseStats = (restoreFocus = true) => {
-    setShowStats(false);
-    if (restoreFocus) {
-      requestAnimationFrame(() => triggerRef.current?.focus());
-    }
-  };
-
   return (
-    <div className="progress-ring-wrap">
+    <div className="progress-ring-wrap" ref={wrapRef} onKeyDown={onKeyDown}>
       <button
         id="progress-stats-trigger"
         ref={triggerRef}
         className="progress-ring-btn"
-        onClick={handleClick}
+        onClick={toggleStats}
         aria-label={`${stats.reviewed} of ${stats.total} files reviewed`}
         aria-haspopup="dialog"
         aria-expanded={showStats}
@@ -109,7 +106,9 @@ function ProgressRingWithStats({ files, reviewedFiles }) {
       >
         <ProgressRing reviewed={stats.reviewed} total={stats.total} />
         <span className="progress-ring-label">
-          {stats.reviewed}/{stats.total}
+          <span className="progress-ring-count">{stats.reviewed}</span> of{' '}
+          {stats.total}
+          <span className="progress-ring-suffix"> reviewed</span>
         </span>
       </button>
       {showStats && (
@@ -117,7 +116,6 @@ function ProgressRingWithStats({ files, reviewedFiles }) {
           id={STATS_POPOVER_ID}
           additions={stats.additions}
           deletions={stats.deletions}
-          onClose={() => handleCloseStats(true)}
         />
       )}
     </div>

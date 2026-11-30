@@ -1,4 +1,5 @@
 import { useRef } from 'react';
+import { ArrowRight } from 'lucide-react';
 import { useModalAccessibility } from '../hooks/useModalAccessibility';
 
 function formatVersion(version, fallbackLabel) {
@@ -8,7 +9,10 @@ function formatVersion(version, fallbackLabel) {
 function VersionPill({ label, version, commit, fallbackLabel }) {
   return (
     <span className="whats-new-version-pill">
-      {label} {formatVersion(version, fallbackLabel)}
+      <span className="whats-new-version-label">{label}</span>{' '}
+      <span className={version ? 'whats-new-version-number' : undefined}>
+        {formatVersion(version, fallbackLabel)}
+      </span>
       {commit && (
         <span className="whats-new-version-commit">{commit.slice(0, 7)}</span>
       )}
@@ -16,9 +20,32 @@ function VersionPill({ label, version, commit, fallbackLabel }) {
   );
 }
 
-function entryHeading(entry) {
-  const name = entry.version ? `v${entry.version}` : entry.title;
-  return entry.date ? `${name} · ${entry.date}` : name;
+// Changelog lines are written in markdown; set their `code` spans as code
+// rather than showing the backticks.
+function withInlineCode(text) {
+  if (typeof text !== 'string' || !text.includes('`')) return text;
+  return text.split(/`([^`]+)`/).map((part, index) =>
+    index % 2 === 1 ? (
+      <code className="whats-new-code" key={index}>
+        {part}
+      </code>
+    ) : (
+      part
+    ),
+  );
+}
+
+function EntryHeading({ entry }) {
+  return (
+    <h4 className="whats-new-entry-title">
+      {entry.version ? (
+        <span className="whats-new-entry-version">v{entry.version}</span>
+      ) : (
+        entry.title
+      )}
+      {entry.date && <span className="whats-new-entry-date">{entry.date}</span>}
+    </h4>
+  );
 }
 
 function renderSection(title, items) {
@@ -29,7 +56,7 @@ function renderSection(title, items) {
       <h4>{title}</h4>
       <ul className="whats-new-list">
         {items.map((item, index) => (
-          <li key={`${title}-${index}-${item}`}>{item}</li>
+          <li key={`${title}-${index}-${item}`}>{withInlineCode(item)}</li>
         ))}
       </ul>
     </section>
@@ -44,9 +71,7 @@ function renderEntries(entries, latestVersion) {
       entries.length > 1 || !entry.version || entry.version !== latestVersion;
     return (
       <div className="whats-new-entry" key={`${entry.title}-${index}`}>
-        {showHeading && (
-          <h4 className="whats-new-entry-title">{entryHeading(entry)}</h4>
-        )}
+        {showHeading && <EntryHeading entry={entry} />}
         {renderSection('Features', entry.features)}
         {renderSection('Fixes', entry.fixes)}
         {renderSection('Notes', entry.notes)}
@@ -64,7 +89,7 @@ function renderCommits(commits, commitsBehind) {
         {commits.map((commit) => (
           <li key={commit.sha}>
             <span className="whats-new-commit-sha">{commit.sha}</span>
-            {commit.subject}
+            {withInlineCode(commit.subject)}
           </li>
         ))}
         {omitted > 0 && (
@@ -132,8 +157,8 @@ export default function WhatsNewModal({ updateStatus, onClose, onUpdate }) {
       >
         <h3 id={titleId}>
           {latestVersion && !sameVersion
-            ? `What's New in ${formatVersion(latestVersion)}`
-            : "What's New"}
+            ? `What's new in ${formatVersion(latestVersion)}`
+            : "What's new"}
         </h3>
 
         <p className="whats-new-subtitle">
@@ -149,9 +174,12 @@ export default function WhatsNewModal({ updateStatus, onClose, onUpdate }) {
             commit={updateStatus?.currentCommit}
             fallbackLabel="unknown"
           />
-          <span className="whats-new-version-arrow" aria-hidden="true">
-            →
-          </span>
+          <ArrowRight
+            className="whats-new-version-arrow"
+            size={14}
+            strokeWidth={1.75}
+            aria-hidden="true"
+          />
           <VersionPill
             label="Available"
             version={latestVersion}
@@ -161,7 +189,7 @@ export default function WhatsNewModal({ updateStatus, onClose, onUpdate }) {
           {commitsBehind > 0 && (
             <span className="whats-new-version-meta">
               {commitsBehind} new {commitsBehind === 1 ? 'commit' : 'commits'}{' '}
-              on origin/main
+              on <span className="whats-new-branch">origin/main</span>
             </span>
           )}
         </div>
@@ -169,7 +197,7 @@ export default function WhatsNewModal({ updateStatus, onClose, onUpdate }) {
         {body}
 
         <div className="modal-actions">
-          <button className="btn" type="button" onClick={onClose}>
+          <button className="btn modal-dismiss" type="button" onClick={onClose}>
             Later
           </button>
           <button
@@ -179,7 +207,7 @@ export default function WhatsNewModal({ updateStatus, onClose, onUpdate }) {
             disabled={isUpdating}
             onClick={onUpdate}
           >
-            {isUpdating ? 'Updating...' : 'Update now'}
+            {isUpdating ? 'Updating…' : 'Update now'}
           </button>
         </div>
       </div>

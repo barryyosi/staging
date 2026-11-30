@@ -1,6 +1,6 @@
 import { useRef, memo } from 'react';
 import { useModalAccessibility } from '../hooks/useModalAccessibility';
-import { modKey } from '../utils/platform';
+import KeyCombo from './KeyCombo';
 
 function ShortcutsModal({ onClose }) {
   const titleId = 'shortcuts-modal-title';
@@ -27,78 +27,96 @@ function ShortcutsModal({ onClose }) {
         aria-labelledby={titleId}
         tabIndex={-1}
       >
-        <h2 id={titleId}>Keyboard Shortcuts</h2>
+        <h2 id={titleId}>Keyboard shortcuts</h2>
 
         <div className="shortcuts-grid">
           <div className="shortcut-category">
-            <h3 className="shortcut-category-title">NAVIGATION</h3>
+            <h3 className="shortcut-category-title">Navigation</h3>
             <div className="shortcut-row">
-              <div className="shortcut-keys">
-                <kbd className="shortcut-key">j</kbd>
-              </div>
               <span className="shortcut-desc">Next file</span>
+              <div className="shortcut-keys">
+                <KeyCombo keys={['j']} />
+              </div>
             </div>
             <div className="shortcut-row">
-              <div className="shortcut-keys">
-                <kbd className="shortcut-key">k</kbd>
-              </div>
               <span className="shortcut-desc">Previous file</span>
+              <div className="shortcut-keys">
+                <KeyCombo keys={['k']} />
+              </div>
             </div>
             <div className="shortcut-row">
-              <div className="shortcut-keys">
-                <kbd className="shortcut-key">g</kbd>
-                <span className="shortcut-then">then</span>
-                <kbd className="shortcut-key">g</kbd>
-              </div>
               <span className="shortcut-desc">First file</span>
+              <div className="shortcut-keys">
+                <KeyCombo keys={['g']} />
+                <span className="shortcut-then">then</span>
+                <KeyCombo keys={['g']} />
+              </div>
             </div>
             <div className="shortcut-row">
-              <div className="shortcut-keys">
-                <kbd className="shortcut-key">G</kbd>
-              </div>
               <span className="shortcut-desc">Last file</span>
+              <div className="shortcut-keys">
+                <KeyCombo keys={['G']} />
+              </div>
             </div>
           </div>
 
           <div className="shortcut-category">
-            <h3 className="shortcut-category-title">ACTIONS</h3>
+            <h3 className="shortcut-category-title">Actions</h3>
             <div className="shortcut-row">
-              <div className="shortcut-keys">
-                <kbd className="shortcut-key">x</kbd>
-              </div>
               <span className="shortcut-desc">
                 Toggle collapse current file
               </span>
+              <div className="shortcut-keys">
+                <KeyCombo keys={['x']} />
+              </div>
             </div>
             <div className="shortcut-row">
-              <div className="shortcut-keys">
-                <kbd className="shortcut-key">z</kbd>
-              </div>
               <span className="shortcut-desc">Collapse/expand all</span>
+              <div className="shortcut-keys">
+                <KeyCombo keys={['z']} />
+              </div>
             </div>
             <div className="shortcut-row">
+              <span className="shortcut-desc">Unified / side-by-side</span>
               <div className="shortcut-keys">
-                <kbd className="shortcut-key">?</kbd>
+                <KeyCombo keys={['s']} />
               </div>
+            </div>
+            <div className="shortcut-row">
+              <span className="shortcut-desc">Switch light / dark theme</span>
+              <div className="shortcut-keys">
+                <KeyCombo keys={['t']} />
+              </div>
+            </div>
+            <div className="shortcut-row">
+              <span className="shortcut-desc">
+                Appearance: themes and fonts
+              </span>
+              <div className="shortcut-keys">
+                <KeyCombo keys={['T']} />
+              </div>
+            </div>
+            <div className="shortcut-row">
               <span className="shortcut-desc">Show this help</span>
+              <div className="shortcut-keys">
+                <KeyCombo keys={['?']} />
+              </div>
             </div>
           </div>
 
           <div className="shortcut-category">
-            <h3 className="shortcut-category-title">COMMIT</h3>
+            <h3 className="shortcut-category-title">Commit</h3>
             <div className="shortcut-row">
+              <span className="shortcut-desc">Open the commit dialog</span>
               <div className="shortcut-keys">
-                <kbd className="shortcut-key">{modKey}</kbd>
-                <span className="shortcut-then">+</span>
-                <kbd className="shortcut-key">↵</kbd>
+                <KeyCombo mod keys={['Enter']} />
               </div>
-              <span className="shortcut-desc">Open commit modal</span>
             </div>
             <div className="shortcut-row">
+              <span className="shortcut-desc">Close the dialog</span>
               <div className="shortcut-keys">
-                <kbd className="shortcut-key">Esc</kbd>
+                <KeyCombo keys={['Esc']} />
               </div>
-              <span className="shortcut-desc">Close modal</span>
             </div>
           </div>
         </div>
