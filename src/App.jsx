@@ -56,6 +56,81 @@ const FILE_JUMP_LIMIT = 1;
 // away) stops counting as in flight after this
 const JUMP_SETTLE_FALLBACK_MS = 1500;
 
+// A file's landing line: its scroll margin below the header
+function landingOf(file) {
+  return (
+    parseFloat(getComputedStyle(file).scrollMarginTop) || appHeaderHeight()
+  );
+}
+
+// At its landing line, or as close as the page goes
+function hasLanded(file) {
+  const landing = landingOf(file);
+  const top = file.getBoundingClientRect().top;
+  const maxScroll = document.documentElement.scrollHeight - window.innerHeight;
+  return (
+    Math.abs(top - landing) < 2 ||
+    (top > landing && window.scrollY >= maxScroll - 1) ||
+    (top < landing && window.scrollY <= 0)
+  );
+}
+
+// While a smooth jump to a file (a key, or a click in the sidebar) is still
+// travelling, the scroll position is somewhere in between: presses made
+// meanwhile (j j j, x) act on the file it is heading to. `jump` is
+// { target, timer }; cleared once the scroll ends with that file in place
+// (an earlier jump's scrollend can arrive after the next jump has started).
+function clearJump(jump) {
+  jump.target = null;
+  if (jump.timer) clearTimeout(jump.timer);
+  jump.timer = null;
+}
+
+function startJump(jump, file) {
+  const behavior = scrollBehavior();
+  clearJump(jump);
+  if (behavior === 'smooth') {
+    jump.target = file;
+    // Covers a jump with nowhere to go (no scrollend), one the reader
+    // scrolled away from, and browsers without the event
+    jump.timer = setTimeout(() => clearJump(jump), JUMP_SETTLE_FALLBACK_MS);
+  }
+  file.scrollIntoView({ behavior, block: 'start' });
+}
+
+// The file whose top has reached its landing line; at the top of the page,
+// the first file when it sits (about) at its landing line too. -1 when no
+// file has reached it yet (the narrow layout's file list above the cards).
+function fileIndexAtLanding(files) {
+  let index =
+    window.scrollY <= 0 &&
+    files.length > 0 &&
+    files[0].getBoundingClientRect().top - landingOf(files[0]) <= 8
+      ? 0
+      : -1;
+  for (let i = 0; i < files.length; i++) {
+    if (files[i].getBoundingClientRect().top > landingOf(files[i]) + 2) break;
+    index = i;
+  }
+  return index;
+}
+
+// Runs `change`, then puts `file` back at the same distance from its landing
+// line once the change has rendered (a layout switch makes cards above it
+// taller or shorter)
+function keepFileInPlace(file, change) {
+  if (!file) {
+    change();
+    return;
+  }
+  const offset = file.getBoundingClientRect().top - landingOf(file);
+  change();
+  requestAnimationFrame(() => {
+    const moved = file.getBoundingClientRect().top - landingOf(file) - offset;
+    if (Math.abs(moved) >= 1) window.scrollBy({ top: moved, behavior: 'auto' });
+  });
+}
+
 function clampWidth(width, min, max) {
   return Math.min(max, Math.max(min, width));
 }
@@ -299,6 +374,10 @@ export default function App() {
   const toastTimerRef = useRef(null);
   const loadMoreTriggerRef = useRef(null);
   const fileSummariesRef = useRef(null);
+  // The smooth jump in flight (startJump) and G's pending jump to the real
+  // last file, shared by the keyboard shortcuts and the sidebar
+  const jumpRef = useRef({ target: null, timer: null });
+  const deferredLastRef = useRef(null);
   const fileDetailsByPathRef = useRef({});
   const nextOffsetRef = useRef(0);
   const hasMoreFilesRef = useRef(false);
@@ -643,7 +722,21 @@ export default function App() {
               summaries,
             );
           }
-          setFileDetailsByPath(details);
+          if (inPlace) {
+            // A file opened from the sidebar while this ran stays loaded
+            const present = new Set(stagedPaths);
+            setFileDetailsByPath((current) => {
+              const meanwhile = {};
+              for (const [path, file] of Object.entries(current)) {
+                if (!details[path] && !previous[path] && present.has(path)) {
+                  meanwhile[path] = file;
+                }
+              }
+              return { ...meanwhile, ...details };
+            });
+          } else {
+            setFileDetailsByPath(details);
+          }
           setUnstagedChunksByPath(hunksMap);
           const initialNext = Number.isFinite(firstPage.nextOffset)
             ? firstPage.nextOffset
@@ -745,6 +838,7 @@ export default function App() {
   useEffect(() => {
     let ggTimer = null;
     let firstG = false;
+    const jump = jumpRef.current;
 
     function handleKeyDown(e) {
       // Ignore keys typed into a field, a select or contenteditable
@@ -754,6 +848,7 @@ export default function App() {
       if (
         showCommitModal ||
         showShortcutsModal ||
+        showWhatsNewModal ||
         activeForm ||
         editingComment
       ) {
@@ -776,10 +871,13 @@ export default function App() {
       }
 
       // s - Unified / side-by-side (the header drops its button first when
-      // narrow)
+      // narrow), keeping the file being read where it is
       if (e.key === 's' && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault();
-        toggleDiffLayout();
+        const files = Array.from(document.querySelectorAll('.diff-file'));
+        const current = files[currentFileIndex(files)];
+        clearJump(jump);
+        keepFileInPlace(current, toggleDiffLayout);
         return;
       }
 
@@ -787,8 +885,8 @@ export default function App() {
       if (e.key === 'z' && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault();
         const files = Array.from(document.querySelectorAll('.diff-file'));
-        const current = files[Math.max(currentFileIndex(files), 0)];
-        clearJumpTarget();
+        const current = files[currentFileIndex(files)];
+        clearJump(jump);
         setGlobalCollapsed((prev) => !prev);
         setCollapseVersion((v) => v + 1);
         requestAnimationFrame(() =>
@@ -820,7 +918,7 @@ export default function App() {
         !e.altKey
       ) {
         e.preventDefault();
-        scrollToFile('last');
+        scrollToLastFile();
         return;
       }
 
@@ -836,7 +934,8 @@ export default function App() {
           e.preventDefault();
           if (ggTimer) clearTimeout(ggTimer);
           firstG = false;
-          scrollToFile('first');
+          const files = document.querySelectorAll('.diff-file');
+          if (files.length > 0) startJump(jump, files[0]);
           return;
         }
         e.preventDefault();
@@ -855,67 +954,14 @@ export default function App() {
       }
     }
 
-    // While a smooth jump is still travelling, the scroll position is
-    // somewhere in between: presses made meanwhile (j j j) step on from the
-    // file it is heading to, so they add up. Cleared once the scroll ends
-    // with that file in place (an earlier jump's scrollend can arrive after
-    // the next jump has started).
-    let jumpTarget = null;
-    let jumpTimer = null;
-
-    function clearJumpTarget() {
-      jumpTarget = null;
-      if (jumpTimer) clearTimeout(jumpTimer);
-      jumpTimer = null;
-    }
-
     function handleScrollEnd() {
-      if (jumpTarget && hasLanded(jumpTarget)) clearJumpTarget();
+      if (jump.target && hasLanded(jump.target)) clearJump(jump);
     }
 
-    // At its scroll margin below the header, or as close as the page goes
-    function hasLanded(file) {
-      const landing = parseFloat(getComputedStyle(file).scrollMarginTop) || 0;
-      const top = file.getBoundingClientRect().top;
-      const maxScroll =
-        document.documentElement.scrollHeight - window.innerHeight;
-      return (
-        Math.abs(top - landing) < 2 ||
-        (top > landing && window.scrollY >= maxScroll - 1) ||
-        (top < landing && window.scrollY <= 0)
-      );
-    }
-
-    function jumpToFile(file) {
-      const behavior = scrollBehavior();
-      clearJumpTarget();
-      if (behavior === 'smooth') {
-        jumpTarget = file;
-        // Covers a jump with nowhere to go (no scrollend), one the reader
-        // scrolled away from, and browsers without the event
-        jumpTimer = setTimeout(clearJumpTarget, JUMP_SETTLE_FALLBACK_MS);
-      }
-      file.scrollIntoView({ behavior, block: 'start' });
-    }
-
-    // The file whose top has reached its landing line (its scroll margin
-    // below the header); at the very top of the page, the first file
+    // The file being jumped to, else the one at its landing line
     function currentFileIndex(files) {
-      const pending = jumpTarget ? files.indexOf(jumpTarget) : -1;
-      if (pending >= 0) return pending;
-
-      let currentIndex = window.scrollY <= 0 && files.length > 0 ? 0 : -1;
-      for (let i = 0; i < files.length; i++) {
-        const landing =
-          parseFloat(getComputedStyle(files[i]).scrollMarginTop) ||
-          appHeaderHeight();
-        if (files[i].getBoundingClientRect().top <= landing + 2) {
-          currentIndex = i;
-        } else {
-          break;
-        }
-      }
-      return currentIndex;
+      const pending = jump.target ? files.indexOf(jump.target) : -1;
+      return pending >= 0 ? pending : fileIndexAtLanding(files);
     }
 
     function scrollToAdjacentFile(direction) {
@@ -927,50 +973,87 @@ export default function App() {
         direction === 'next'
           ? Math.min(currentIndex + 1, files.length - 1)
           : Math.max(currentIndex - 1, 0);
-      jumpToFile(files[targetIndex]);
+      startJump(jump, files[targetIndex]);
     }
 
-    function scrollToFile(position) {
-      const files = Array.from(document.querySelectorAll('.diff-file'));
+    // The last file loaded so far straight away; once every page is in and
+    // rendered, on to the real last file, unless the reader has moved on
+    // (any key, wheel, touch or click meanwhile drops it)
+    function scrollToLastFile() {
+      const files = document.querySelectorAll('.diff-file');
       if (files.length === 0) return;
-
-      if (position === 'first') {
-        jumpToFile(files[0]);
-        return;
-      }
-      jumpToFile(files[files.length - 1]);
-      // The last file loaded so far is on its way; once every page is in,
-      // on to the real last file
+      const shownLast = files[files.length - 1];
+      startJump(jump, shownLast);
+      const token = {};
+      deferredLastRef.current = token;
+      const stillWanted = () => deferredLastRef.current === token;
       loadRemainingPagesRef.current?.().then((loadedAll) => {
-        if (!loadedAll) return;
-        requestAnimationFrame(() => {
+        if (!loadedAll || !stillWanted()) return;
+        let frames = 0;
+        const land = () => {
+          if (!stillWanted()) return;
           const all = document.querySelectorAll('.diff-file');
+          const expected = fileSummariesRef.current?.length ?? all.length;
+          if (all.length < expected && frames < 120) {
+            frames += 1;
+            requestAnimationFrame(land);
+            return;
+          }
+          deferredLastRef.current = null;
           const last = all[all.length - 1];
-          if (last && last !== files[files.length - 1]) jumpToFile(last);
-        });
+          if (last && last !== shownLast) startJump(jump, last);
+        };
+        requestAnimationFrame(land);
       });
     }
 
-    // The same file j and k step from: right after a jump, the file being
-    // jumped to; else the one at the top of the view
+    function dropDeferredLast() {
+      deferredLastRef.current = null;
+    }
+
+    // The same file j and k step from. Collapsed while its start was
+    // scrolled off, it is brought back to the top, so it stays current and
+    // a second x opens it again.
     function toggleCurrentFileCollapse() {
       const files = Array.from(document.querySelectorAll('.diff-file'));
       if (files.length === 0) return;
       const currentFile = files[Math.max(currentFileIndex(files), 0)];
-      currentFile?.querySelector('.file-action-collapse')?.click();
+      if (!currentFile) return;
+      clearJump(jump);
+      currentFile.querySelector('.file-action-collapse')?.click();
+      requestAnimationFrame(() => {
+        if (
+          currentFile.getBoundingClientRect().top <
+          landingOf(currentFile) - 2
+        ) {
+          currentFile.scrollIntoView({ behavior: 'auto', block: 'start' });
+        }
+      });
     }
 
+    const moveOnEvents = ['wheel', 'touchmove', 'pointerdown', 'keydown'];
     document.addEventListener('keydown', handleKeyDown);
     document.addEventListener('scrollend', handleScrollEnd);
+    for (const type of moveOnEvents) {
+      document.addEventListener(type, dropDeferredLast, {
+        capture: true,
+        passive: true,
+      });
+    }
     return () => {
       document.removeEventListener('keydown', handleKeyDown);
       document.removeEventListener('scrollend', handleScrollEnd);
+      for (const type of moveOnEvents) {
+        document.removeEventListener(type, dropDeferredLast, { capture: true });
+      }
       if (ggTimer) clearTimeout(ggTimer);
-      clearJumpTarget();
+      clearJump(jump);
+      dropDeferredLast();
     };
   }, [
     showCommitModal,
     showShortcutsModal,
+    showWhatsNewModal,
     activeForm,
     editingComment,
     toggleDiffLayout,
@@ -983,6 +1066,7 @@ export default function App() {
     enabled: !(
       showCommitModal ||
       showShortcutsModal ||
+      showWhatsNewModal ||
       activeForm ||
       editingComment
     ),
@@ -1303,6 +1387,13 @@ export default function App() {
     showToast,
     resolvePreviewLines,
   ]);
+
+  // The header's layout button, like s: the file being read stays put
+  const handleToggleDiffLayout = useCallback(() => {
+    const files = Array.from(document.querySelectorAll('.diff-file'));
+    clearJump(jumpRef.current);
+    keepFileInPlace(files[fileIndexAtLanding(files)], toggleDiffLayout);
+  }, [toggleDiffLayout]);
 
   const handleGitActionRef = useRef(null);
   const handleGitAction = useCallback(
@@ -1852,13 +1943,13 @@ export default function App() {
   );
 
   const handleStageHunk = useCallback(
-    async (filePath, chunkIndex, oldStart) => {
+    async (filePath, chunkIndex, oldStart, newStart) => {
       const place = noteFocusPlace();
       try {
         const res = await fetch('/api/hunk-stage', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ filePath, chunkIndex, oldStart }),
+          body: JSON.stringify({ filePath, chunkIndex, oldStart, newStart }),
         });
         const data = await res.json();
         if (data.success) {
@@ -1931,10 +2022,11 @@ export default function App() {
       fileSelectionRequestIdRef.current = requestId;
 
       const targetId = `file-${slugify(filePath)}`;
+      deferredLastRef.current = null;
       const scrollToTarget = () => {
         const node = document.getElementById(targetId);
         if (!node) return false;
-        node.scrollIntoView({ behavior: scrollBehavior(), block: 'start' });
+        startJump(jumpRef.current, node);
         return true;
       };
 
@@ -2111,7 +2203,9 @@ export default function App() {
 
     const observer = new IntersectionObserver(
       (entries) => {
-        if (!entries[0]?.isIntersecting) return;
+        // Several entries can arrive at once (a first look, then a scroll):
+        // any of them in view counts
+        if (!entries.some((entry) => entry.isIntersecting)) return;
         loadNextPage();
       },
       { rootMargin: '500px 0px 500px 0px' },
@@ -2162,7 +2256,7 @@ export default function App() {
         onOpenAppearance={handleToggleAppearance}
         appearanceOpen={appearanceOpen}
         diffLayout={diffLayout}
-        onToggleDiffLayout={toggleDiffLayout}
+        onToggleDiffLayout={handleToggleDiffLayout}
         files={fileSummaries}
         reviewedFiles={reviewedFiles}
         hasReviewItems={hasReviewItems}

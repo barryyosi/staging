@@ -193,7 +193,7 @@ function HunkActions({
 function UnstagedHunkActions({ filePath, chunkIndex, chunk, onStageHunk }) {
   const handleStage = (e) => {
     e.stopPropagation();
-    onStageHunk(filePath, chunkIndex, chunk.oldStart);
+    onStageHunk(filePath, chunkIndex, chunk.oldStart, chunk.newStart);
   };
 
   return (
@@ -1663,13 +1663,16 @@ function DiffViewer({
   );
 
   // Closing the editor returns focus to the button that opened it
+  // The editor disables itself while saving, so whether focus was in this
+  // card is read before the save, not after
   const handleSaveEditor = useCallback(
     async (content) => {
+      const hadFocus = cardRef.current?.contains(document.activeElement);
       await onSaveFile(filePath, content);
-      returnFocusTo({ editor: true });
+      if (hadFocus) setFocusReturn({ editor: true });
       setEditorContent(null);
     },
-    [filePath, onSaveFile, returnFocusTo],
+    [filePath, onSaveFile],
   );
 
   const handleCloseEditor = useCallback(() => {
