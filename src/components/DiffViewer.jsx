@@ -852,10 +852,12 @@ function ExpandRow({ gap, expandedData, onExpand, colSpan = 3 }) {
               type="button"
               onClick={() => onExpand(gap, 'all')}
               disabled={isLoading}
-              title={`Expand all ${remaining} hidden lines`}
+              title={`Expand all ${remaining} hidden ${remaining === 1 ? 'line' : 'lines'}`}
             >
               <ChevronsUpDown size={14} strokeWidth={1.5} />
-              {isLoading ? 'Loading\u2026' : `${remaining} lines`}
+              {isLoading
+                ? 'Loading\u2026'
+                : `${remaining} ${remaining === 1 ? 'line' : 'lines'}`}
             </button>
             {showDirectional && (
               <button
@@ -908,6 +910,9 @@ function DiffViewer({
   const [collapsed, setCollapsed] = useState(false);
   const [viewMode, setViewMode] = useState('diff');
   const [previewBlocks, setPreviewBlocks] = useState(null);
+  // The rendered preview no longer matches the file: it stays on screen
+  // until the fresh one replaces it, so the card never blanks in between
+  const [previewStale, setPreviewStale] = useState(false);
   const [previewLoading, setPreviewLoading] = useState(false);
   // The diff's height, held while its preview loads so the card (and every
   // card below it) does not collapse for a frame and spring back
@@ -962,8 +967,17 @@ function DiffViewer({
     setExpandedGaps({});
     if (editingLine !== null) setEditingLine(null);
     // The rendered preview is built from file content, so it is stale for the
-    // same reason fileContentCache is — drop it and refetch on next view
-    if (previewBlocks !== null) setPreviewBlocks(null);
+    // same reason fileContentCache is: refetched while shown, else on the
+    // next view
+    if (previewBlocks !== null) setPreviewStale(true);
+  }
+
+  // A reviewed mark that lapses (the file changed since) opens the card
+  // again: it collapsed when it was marked, and would hide the new change
+  const [prevReviewed, setPrevReviewed] = useState(isReviewed);
+  if (isReviewed !== prevReviewed) {
+    setPrevReviewed(isReviewed);
+    if (prevReviewed && !isReviewed) setCollapsed(false);
   }
 
   useEffect(() => {
@@ -1039,25 +1053,29 @@ function DiffViewer({
 
   // Fetch preview content on demand
   useEffect(() => {
-    if (viewMode !== 'preview' || previewBlocks !== null) return;
+    if (viewMode !== 'preview' || (previewBlocks !== null && !previewStale)) {
+      return;
+    }
     let cancelled = false;
 
     fetchFileContent(filePath)
       .then((content) => {
         if (cancelled) return;
         setPreviewBlocks(renderPreviewBlocks(content, filePath));
+        setPreviewStale(false);
       })
       .catch(() => {
-        if (!cancelled)
-          setPreviewBlocks([
-            {
-              index: 0,
-              type: 'html',
-              html: '<p>Failed to load preview.</p>',
-              srcLine: null,
-              anchorText: '',
-            },
-          ]);
+        if (cancelled) return;
+        setPreviewBlocks([
+          {
+            index: 0,
+            type: 'html',
+            html: '<p>Failed to load preview.</p>',
+            srcLine: null,
+            anchorText: '',
+          },
+        ]);
+        setPreviewStale(false);
       })
       .finally(() => {
         if (!cancelled) setPreviewLoading(false);
@@ -1066,7 +1084,7 @@ function DiffViewer({
     return () => {
       cancelled = true;
     };
-  }, [viewMode, filePath, previewBlocks]);
+  }, [viewMode, filePath, previewBlocks, previewStale]);
 
   // Comments for this file, indexed by line+lineType
   const commentMap = useMemo(() => {

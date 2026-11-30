@@ -544,10 +544,11 @@ function Header({
                 : 'Switch to side-by-side diff'
             }
             aria-pressed={diffLayout === 'split'}
+            aria-keyshortcuts="s"
             title={
               diffLayout === 'split'
-                ? 'Switch to unified diff'
-                : 'Switch to side-by-side diff'
+                ? 'Switch to unified diff (s)'
+                : 'Switch to side-by-side diff (s)'
             }
             type="button"
           >

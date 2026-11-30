@@ -1578,7 +1578,9 @@ body {
   #file-list-items {
     max-height: min(248px, 34vh);
     overflow-y: auto;
-    /* The active or focused row stops above the fade */
+    /* The active or focused row stops above the fade, and below the top
+       edge with its focus ring whole */
+    scroll-padding-top: 4px;
     scroll-padding-bottom: 28px;
   }
 
@@ -7279,9 +7281,10 @@ body.is-resizing-sidebar * {
   background: var(--bg-hover);
 }
 
+/* Ring hugging the field: the label sits 1px above it */
 .color-field-hex:focus-visible {
   outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
+  outline-offset: 0;
 }
 
 .syntax-disclosure {

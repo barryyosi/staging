@@ -77,6 +77,12 @@ function ShortcutsModal({ onClose }) {
               </div>
             </div>
             <div className="shortcut-row">
+              <span className="shortcut-desc">Unified / side-by-side</span>
+              <div className="shortcut-keys">
+                <KeyCombo keys={['s']} />
+              </div>
+            </div>
+            <div className="shortcut-row">
               <span className="shortcut-desc">Switch light / dark theme</span>
               <div className="shortcut-keys">
                 <KeyCombo keys={['t']} />

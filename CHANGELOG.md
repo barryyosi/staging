@@ -7,6 +7,7 @@
 - Make your own theme from any theme: pick its colors with the whole app as the live preview, and a readability check shows the contrast of each pair, measured on the tinted rows where it is drawn, as you edit. A second list warns when colors that carry meaning (accent, added, removed, modified, the selected row) are too close to tell apart. Custom themes appear in the gallery and can be edited or deleted.
 - Fonts. The interface now uses a sans-serif and only code is monospace. Pick both separately (eight interface fonts, ten code fonts, Geist and Geist Mono by default), plus the code size and ligatures.
 - Appearance settings are kept in `~/.staging-prefs.json` and served inline with the page, so they survive relaunching on a new port and the first frame is already in your theme. A change made just before reloading or closing the tab is kept.
+- `s` switches between unified and side-by-side view, also once a narrow header has dropped its button.
 - `t` flips between your light and dark theme and `T` opens the panel, in the review and in standalone preview, also while a theme card, option or slider has focus.
 
 ### Changes
@@ -32,9 +33,13 @@
 - The line-stats popover on the progress ring no longer pulls focus back when you click elsewhere; clicking the ring again closes it.
 - In side-by-side view the hunk actions no longer cover the gutter `+`, so clicking `+` can no longer unstage a hunk.
 - Pressing Ctrl/Cmd+Enter twice when posting a comment no longer opens the commit dialog.
-- Pressing `j` or `k` several times quickly moves that many files.
+- Pressing `j` or `k` several times quickly moves that many files, and the first `j` after loading moves to the second file.
+- `x` collapses the file you are on (the one `j` and `k` step from), and pressing it again opens it back; `z` keeps that file in view; `G` reaches the last file even when it is not loaded yet.
+- Ctrl/Cmd+Enter asks first when review items are unsent, as the Commit button does.
+- A reviewed file opens again when its review mark lapses because the file changed.
+- Collapsed context reads "1 line", not "1 lines".
 - Files that end in a change no longer scroll a few pixels inside their card.
-- Staging, unstaging or reverting a hunk or file, or editing a line, updates the diff in place: the page no longer jumps to the top, and focus and the file search survive.
+- Staging, unstaging or reverting a hunk or file, or editing a line, updates the diff in place: the page no longer jumps to the top, the file search survives, other files keep their expanded context and preview, and focus moves to the nearest hunk, row or file when the one you used is gone. A second hunk action sent right after the first no longer fails as stale.
 - In unified view, editing a line no longer also opens an editor on the removed line with the same number, where Enter rewrote the staged line to its old text.
 - Enter on the general note's or a comment's dismiss button in the comments panel dismisses it instead of opening or jumping to it.
 

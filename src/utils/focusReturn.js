@@ -27,6 +27,15 @@ export function previewBlockAdd(container, block) {
 const PENDING_LINE_MS = 5000;
 let pendingLine = null;
 
+// Pressing, focusing, wheeling or paging anywhere outside the edit
+const MOVE_ON_EVENTS = [
+  'focusin',
+  'pointerdown',
+  'wheel',
+  'touchmove',
+  'keydown',
+];
+
 function movedOn(event) {
   if (!event.target.closest?.('.line-edit-wrap')) clearPendingLine();
 }
@@ -39,8 +48,9 @@ export function focusLineWhenShown({ filePath, line, lineType }) {
     lineType,
     until: performance.now() + PENDING_LINE_MS,
   };
-  document.addEventListener('focusin', movedOn, true);
-  document.addEventListener('pointerdown', movedOn, true);
+  for (const type of MOVE_ON_EVENTS) {
+    document.addEventListener(type, movedOn, { capture: true, passive: true });
+  }
 }
 
 export function pendingLineFor(filePath) {
@@ -50,6 +60,78 @@ export function pendingLineFor(filePath) {
 
 export function clearPendingLine() {
   pendingLine = null;
-  document.removeEventListener('focusin', movedOn, true);
-  document.removeEventListener('pointerdown', movedOn, true);
+  for (const type of MOVE_ON_EVENTS) {
+    document.removeEventListener(type, movedOn, { capture: true });
+  }
+}
+
+// An action that can take away the focused control (a hunk's actions, a
+// file's card or sidebar row) notes where focus was first, then hands it to
+// the nearest thing still there once the diff has updated in place, without
+// scrolling: the same hunk slot or the one before it in that card, else the
+// card's header button, else the next (or previous) card; in the sidebar,
+// the row now in its place.
+const FILE_ROW =
+  '#file-list-items .file-list-item, #file-list-items .file-tree-file';
+
+export function noteFocusPlace() {
+  const active = document.activeElement;
+  if (!active || active === document.body) return null;
+  const row = active.closest?.(FILE_ROW);
+  if (row) {
+    return {
+      active,
+      row: [...document.querySelectorAll(FILE_ROW)].indexOf(row),
+    };
+  }
+  const card = active.closest?.('.diff-file');
+  if (!card) return { active };
+  const hunk = active.closest('tbody.hunk-tbody');
+  return {
+    active,
+    path: card.dataset.filePath,
+    nextPath: card.nextElementSibling?.dataset?.filePath,
+    previousPath: card.previousElementSibling?.dataset?.filePath,
+    hunk: hunk
+      ? [...card.querySelectorAll('tbody.hunk-tbody')].indexOf(hunk)
+      : -1,
+  };
+}
+
+const cardFor = (path) =>
+  path
+    ? [...document.querySelectorAll('.diff-file')].find(
+        (el) => el.dataset.filePath === path,
+      )
+    : null;
+
+const headerControl = (card) =>
+  card?.querySelector('.diff-file-header button:not(:disabled)');
+
+function nearestTarget(place) {
+  if (place.row != null) {
+    const rows = [...document.querySelectorAll(FILE_ROW)];
+    return rows[place.row] ?? rows[place.row - 1];
+  }
+  const card = cardFor(place.path);
+  if (card) {
+    const hunks = [...card.querySelectorAll('tbody.hunk-tbody')];
+    const hunk =
+      place.hunk >= 0 ? (hunks[place.hunk] ?? hunks[place.hunk - 1]) : null;
+    return (
+      hunk?.querySelector('.hunk-action-pill button') ?? headerControl(card)
+    );
+  }
+  return headerControl(cardFor(place.nextPath) ?? cardFor(place.previousPath));
+}
+
+export function restoreFocusPlace(place) {
+  if (!place) return;
+  // After the update has rendered
+  requestAnimationFrame(() => {
+    const active = document.activeElement;
+    if (place.active.isConnected || (active && active !== document.body))
+      return;
+    nearestTarget(place)?.focus({ preventScroll: true });
+  });
 }
