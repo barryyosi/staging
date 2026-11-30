@@ -21,7 +21,15 @@ character lives in precise details, the theme system, and one signature moment.
   - Diff and status: `--add-*`, `--del-*`, `--status-modified-*`,
     `--comment-*`, toasts. These keep their meaning in every theme.
 - Light vs dark rules go under `[data-scheme='dark']`, never a theme id.
-- Built-in palettes are checked for WCAG AA by `tests/theme-contrast-verify.js`.
+- A built-in theme declares only `--c-*` seeds (what a custom theme copies);
+  scheme parameters such as `--tint-selected` are shared by every theme of a
+  scheme. `--bg-selected` is the accent at `--tint-selected` over 4% text.
+- Built-in palettes are checked by `tests/theme-contrast-verify.js`: WCAG AA
+  for text, and the colors that carry meaning kept apart (`SEPARATION` in
+  `src/utils/appearance.js`): accent from added, removed and modified;
+  modified from removed; the selected fill from diff rows, and visibly
+  carrying the accent. The theme editor shows the same checks for a custom
+  palette.
 
 ## Type
 

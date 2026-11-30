@@ -4,7 +4,7 @@
 
 ### Features
 - Themes. An appearance panel (the palette button in the header, or `T`) offers twelve built-in themes, each shown as a live thumbnail of the review screen: Daylight, Riso, Orchard, Fjord, Ink and Classic Light; Graphite, Ember, Tidepool, Afterglow, Void and Classic Dark. Choose one light and one dark theme and a mode (light, dark or follow the system); in VS Code the extension's theme still decides light or dark. Changing theme spreads the new palette as a circle from the control you used (a cross-fade with reduced motion); changes faster than the circle apply at once, and a click while it spreads ends it and works as usual. On windows 1200px and wider the panel sits beside the review instead of covering it (1440px and wider in side-by-side view).
-- Make your own theme from any theme: pick its colors with the whole app as the live preview, and a readability check shows the contrast of each pair, measured on the tinted rows where it is drawn, as you edit. Custom themes appear in the gallery and can be edited or deleted.
+- Make your own theme from any theme: pick its colors with the whole app as the live preview, and a readability check shows the contrast of each pair, measured on the tinted rows where it is drawn, as you edit. A second list warns when colors that carry meaning (accent, added, removed, modified, the selected row) are too close to tell apart. Custom themes appear in the gallery and can be edited or deleted.
 - Fonts. The interface now uses a sans-serif and only code is monospace. Pick both separately (eight interface fonts, ten code fonts, Geist and Geist Mono by default), plus the code size and ligatures.
 - Appearance settings are kept in `~/.staging-prefs.json` and served inline with the page, so they survive relaunching on a new port and the first frame is already in your theme. A change made just before reloading or closing the tab is kept.
 - `t` flips between your light and dark theme and `T` opens the panel, in the review and in standalone preview, also while a theme card, option or slider has focus.
@@ -17,10 +17,10 @@
 - Menus work from the keyboard: ArrowDown or ArrowUp on a menu button opens it on the first or last item, arrows, Home, End and typing a letter move through items, Escape returns to the menu button. Clicking a menu's button again closes it, clicking outside a menu leaves focus where you clicked, and popovers close when Tab leaves them. Header menus open above the appearance panel.
 - Escape closes only the topmost thing (a menu, popover, dialog, panel or comment form); it no longer also folds every open comment card.
 - Inline comment cards open just below their line with a pointer up at it, so the line stays readable, and in side-by-side view over their own half. The comment you just posted or saved stays open until you move on, one at a time. After a second comment on a line, the pager shows the new one.
-- Side-by-side view keeps both halves the same width and fully on screen; long lines wrap inside their half instead of scrolling sideways.
+- Side-by-side view keeps both halves the same width and fully on screen; long lines wrap inside their half, at their own indent, instead of scrolling sideways.
 - Selecting a range of lines to comment on keeps added and removed lines in their colors. The gutter `+` and the hunk actions show on hover and keyboard focus, not after a mouse click. Tabs in diffs are four columns wide, as in preview.
-- On narrow windows the file sidebar takes at most about a third of the width, and below 720px the file list sits above the diff. Your sidebar width comes back when the window grows.
-- Keyboard focus is never hidden under the sticky headers, returns to where it came from when the theme editor, the panel or a menu closes, and typing in a field never triggers a shortcut. After you post, save, cancel or delete a comment, focus stays on that line, so Tab carries on inside the file.
+- On narrow windows the file sidebar takes at most about a third of the width, and below 720px the file list sits above the diff, with its search and filters kept in view above the rows. Your sidebar width comes back when the window grows.
+- Keyboard focus is never hidden under the sticky headers, returns to where it came from when the theme editor, the panel or a menu closes, and typing in a field never triggers a shortcut. After you post, save, cancel or delete a comment, or finish editing a line, focus stays on that line (or preview block), so Tab carries on inside the file; in standalone preview too.
 - Diff rows, line numbers and the inline editor follow the chosen code size. The comment box grows with its text, and shortcuts are written as keycaps (Ctrl Enter, ⌘ Enter).
 - Jumps to files and comments land at once when the system asks for reduced motion.
 - Marking the last file reviewed closes the progress ring with a check.
@@ -34,7 +34,7 @@
 - Pressing Ctrl/Cmd+Enter twice when posting a comment no longer opens the commit dialog.
 - Pressing `j` or `k` several times quickly moves that many files.
 - Files that end in a change no longer scroll a few pixels inside their card.
-- Enter on the general note's dismiss button dismisses it instead of opening the editor.
+- Enter on the general note's or a comment's dismiss button in the comments panel dismisses it instead of opening or jumping to it.
 
 ## 0.7.0 - 2026-09-19
 

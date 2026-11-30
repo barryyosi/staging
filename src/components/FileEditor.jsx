@@ -85,6 +85,7 @@ export default function FileEditor({
       e.preventDefault();
       handleSave();
     } else if (e.key === 'Escape') {
+      e.preventDefault();
       e.stopPropagation();
       handleCancel();
     } else if (e.key === 'Tab' && !e.shiftKey) {

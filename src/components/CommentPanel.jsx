@@ -5,6 +5,7 @@ import KeyCombo from './KeyCombo';
 import { describeLines } from '../utils/format';
 import { slugify } from '../utils/escape';
 import { commentStatus } from '../utils/reviewStorage';
+import { holdSubmitChord, isSubmitChord } from '../utils/submitChord';
 import {
   previewCommentTarget,
   revealComment,
@@ -57,8 +58,9 @@ function GeneralNoteSection({
   };
 
   function handleKeyDown(e) {
-    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && draft.trim()) {
+    if (isSubmitChord(e) && draft.trim()) {
       e.preventDefault();
+      holdSubmitChord();
       save();
     }
     // The editor is the topmost layer for this Escape: it closes the editor,
@@ -234,6 +236,8 @@ function CommentItem({ comment, onActivate, onDelete }) {
       tabIndex={0}
       onClick={() => onActivate(comment)}
       onKeyDown={(event) => {
+        // The item's own keys; Enter on its dismiss button is the button's
+        if (event.target !== event.currentTarget) return;
         if (event.key !== 'Enter' && event.key !== ' ') return;
         event.preventDefault();
         onActivate(comment);

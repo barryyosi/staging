@@ -70,6 +70,24 @@ export function mixHex(a, pct, b) {
   return toHex(oklabToRgb(A.map((v, i) => v * p + B[i] * (1 - p))));
 }
 
+// Distance between two colors in OKLab × 100, the space themes.css mixes in;
+// about 2 is the smallest difference people notice side by side
+export function deltaE(a, b) {
+  const x = rgbToOklab(parseHex(a));
+  const y = rgbToOklab(parseHex(b));
+  return 100 * Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]);
+}
+
+// How much of a fill's color runs along the accent's hue (in deltaE's
+// units); null for an accent without a hue (a gray or near-black one)
+export function accentTint(fill, accent) {
+  const [, a, b] = rgbToOklab(parseHex(accent));
+  const chroma = Math.hypot(a, b);
+  if (chroma < 0.05) return null;
+  const [, x, y] = rgbToOklab(parseHex(fill));
+  return (100 * (x * a + y * b)) / chroma;
+}
+
 function luminance(hex) {
   const [r, g, b] = parseHex(hex).map(toLinear);
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;

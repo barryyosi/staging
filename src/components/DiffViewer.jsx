@@ -42,6 +42,7 @@ import { FileCommentBubble, FileCommentForm } from './FileComments';
 import PreviewBody from './PreviewBody';
 import FileEditor from './FileEditor';
 import { MarqueeFileName } from './FileSidebar';
+import { previewBlockAdd, previewFocusTarget } from '../utils/focusReturn';
 
 const EMPTY_SET = new Set();
 
@@ -266,6 +267,69 @@ function LineEditInput({ content, onConfirm, onCancel }) {
 // Renders the three diff cells (action / line-num / content) for a single
 // change. Shared by the unified DiffLine and the side-by-side SplitDiffRow so
 // both layouts keep identical highlighting, comment, and inline-edit behavior.
+// Split view wraps long lines, and every visual line of a wrapped line
+// starts at its indent, so nested code keeps its shape. The leading
+// whitespace sits in its own span: inline in unified view; in split view out
+// of the flow (still copied with the line), with --indent (its width in
+// columns, tabs to the next stop of 4 as the table's tab-size) as padding
+// instead. Preserved whitespace in the flow would let a first word too long
+// for the line break after the indentation and leave it alone on a line.
+const TAB_SIZE = 4;
+
+function indentColumns(lead) {
+  let cols = 0;
+  for (const ch of lead) {
+    cols = ch === '\t' ? cols + TAB_SIZE - (cols % TAB_SIZE) : cols + 1;
+  }
+  return cols;
+}
+
+// Highlighted HTML without its leading whitespace, which may sit inside a
+// token's span: tags are kept, only text up to the first other character
+// is dropped
+function stripIndent(html) {
+  let out = '';
+  let i = 0;
+  while (i < html.length) {
+    if (html[i] === '<') {
+      const close = html.indexOf('>', i);
+      if (close === -1) break;
+      out += html.slice(i, close + 1);
+      i = close + 1;
+    } else if (html[i] === ' ' || html[i] === '\t') {
+      i += 1;
+    } else {
+      break;
+    }
+  }
+  return out + html.slice(i);
+}
+
+function LineCode({ content, html }) {
+  const lead = /^[\t ]*/.exec(content)[0];
+  // Whitespace-only lines have nothing to hang
+  if (!lead || lead.length === content.length) {
+    return html ? (
+      <span className="line-code" dangerouslySetInnerHTML={{ __html: html }} />
+    ) : (
+      <span className="line-code">{content}</span>
+    );
+  }
+  return (
+    <span
+      className="line-code"
+      style={{ '--indent': `${indentColumns(lead)}ch` }}
+    >
+      <span className="line-indent">{lead}</span>
+      {html ? (
+        <span dangerouslySetInnerHTML={{ __html: stripIndent(html) }} />
+      ) : (
+        content.slice(lead.length)
+      )}
+    </span>
+  );
+}
+
 function DiffLineCells({
   change,
   filePath,
@@ -374,14 +438,7 @@ function DiffLineCells({
           />
         ) : (
           <>
-            {html ? (
-              <span
-                className="line-code"
-                dangerouslySetInnerHTML={{ __html: html }}
-              />
-            ) : (
-              <span className="line-code">{change.content}</span>
-            )}
+            <LineCode content={change.content} html={html} />
             {isLastChange && hunkActionsSlot}
           </>
         )}
@@ -672,11 +729,7 @@ function focusReturnTarget(card, target) {
     return lineGutterControl(card, target.line, target.lineType) ?? fileButton;
   }
   if (target.block != null) {
-    return (
-      card.querySelector(
-        `.preview-block[data-block-index="${target.block}"] > .preview-block-add`,
-      ) ?? fileButton
-    );
+    return previewBlockAdd(card, target.block) ?? fileButton;
   }
   return fileButton;
 }
@@ -699,18 +752,6 @@ function lineGutterControl(card, line, lineType) {
     if (add) return add;
   }
   return null;
-}
-
-// The preview block a comment form or card belongs to: they render right
-// after their block (or in the list of comments whose block changed)
-function previewFocusTarget(from) {
-  let node = from?.closest?.(
-    '.preview-comment-form-wrap, .preview-comment-bubble',
-  );
-  while (node && !node.classList.contains('preview-block')) {
-    node = node.previousElementSibling;
-  }
-  return node ? { block: node.dataset.blockIndex } : { file: true };
 }
 
 function getGapKey(gap) {
@@ -875,9 +916,12 @@ function DiffViewer({
     const body = bodyRef.current;
     if (!body) return;
     const update = () => {
-      body.style.setProperty('--scroll-x', `${body.scrollLeft}px`);
-      body.style.setProperty('--body-width', `${body.clientWidth}px`);
-      body.style.setProperty('--scroll-width', `${body.scrollWidth}px`);
+      // Measure everything before writing: a read after the first write
+      // would lay out the pill at its old offset and count its overhang
+      const { scrollLeft, clientWidth, scrollWidth } = body;
+      body.style.setProperty('--scroll-x', `${scrollLeft}px`);
+      body.style.setProperty('--body-width', `${clientWidth}px`);
+      body.style.setProperty('--scroll-width', `${scrollWidth}px`);
     };
     // A new width moves split cards between sitting side by side and
     // stepping down, and changes the room they need below the table
@@ -1448,21 +1492,31 @@ function DiffViewer({
     setEditingLine({ lineNum, lineType, content });
   }, []);
 
+  // Once the edit closes, focus goes back to the line's gutter control
   const handleConfirmEditLine = useCallback(
     async (lineNum, newContent) => {
       try {
         await onEditLine(filePath, lineNum, newContent);
+        if (editingLine) {
+          returnFocusTo({ line: lineNum, lineType: editingLine.lineType });
+        }
         setEditingLine(null);
       } catch {
         // keep editing active on error so the user can retry
       }
     },
-    [filePath, onEditLine],
+    [filePath, onEditLine, editingLine, returnFocusTo],
   );
 
   const handleCancelEditLine = useCallback(() => {
+    if (editingLine) {
+      returnFocusTo({
+        line: editingLine.lineNum,
+        lineType: editingLine.lineType,
+      });
+    }
     setEditingLine(null);
-  }, []);
+  }, [editingLine, returnFocusTo]);
 
   const handleRevertFile = useCallback(
     (e) => {

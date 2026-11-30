@@ -1868,11 +1868,14 @@ export default function App() {
     const direction = event.key === 'ArrowRight' ? 1 : -1;
     setSidebarWidth((current) => {
       const max = sidebarMaxWidthRef.current;
+      const shown = Math.min(current, max);
       const next = clampWidth(
-        Math.min(current, max) + direction * delta,
+        shown + direction * delta,
         SIDEBAR_MIN_WIDTH,
         max,
       );
+      // At the limit nothing moves, so keep the saved width for a wider window
+      if (next === shown) return current;
       sidebarWidthRef.current = next;
       return next;
     });

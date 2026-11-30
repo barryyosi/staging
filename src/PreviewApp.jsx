@@ -1,4 +1,10 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import {
+  useState,
+  useEffect,
+  useCallback,
+  useLayoutEffect,
+  useRef,
+} from 'react';
 import {
   ChevronDown,
   FileText,
@@ -25,6 +31,7 @@ import { withResolvedLines } from './utils/anchorComments';
 import { copyToClipboard } from './utils/clipboard';
 import { fetchFileContent, writeFileContent } from './utils/fileContent';
 import { formatComments } from './utils/format';
+import { previewBlockAdd, previewFocusTarget } from './utils/focusReturn';
 
 const SEND_MEDIUM_PICKER_ID = 'send-medium-picker';
 const COMMENTS_PANEL_ID = 'comments-dropdown-panel';
@@ -225,6 +232,33 @@ export default function PreviewApp({ preview, config }) {
 
   const handleCloseEditor = useCallback(() => setEditorContent(null), []);
 
+  // Once a comment form or card in the document closes, focus goes to its
+  // block's + (or, for a file comment, the file comment button), so Tab
+  // carries on from there. Only when focus was in the document: a comment
+  // deleted from the Comments popover leaves focus in the popover.
+  const mainRef = useRef(null);
+  const fileCommentButtonRef = useRef(null);
+  const [focusReturn, setFocusReturn] = useState(null);
+  const returnFocusFrom = useCallback((from) => {
+    if (mainRef.current?.contains(from)) {
+      setFocusReturn(previewFocusTarget(from));
+    }
+  }, []);
+
+  // Each target is a new object, so this runs once per close, right after
+  // the render that removed the form or card
+  useLayoutEffect(() => {
+    if (!focusReturn) return;
+    // Focus that already went somewhere (a click elsewhere) stays there
+    const active = document.activeElement;
+    if (active && active !== document.body) return;
+    const target =
+      focusReturn.block != null
+        ? previewBlockAdd(mainRef.current, focusReturn.block)
+        : null;
+    (target ?? fileCommentButtonRef.current)?.focus();
+  }, [focusReturn]);
+
   const handleAddFileComment = useCallback(() => {
     setEditingComment(null);
     setIsEditingGeneralNote(false);
@@ -234,6 +268,7 @@ export default function PreviewApp({ preview, config }) {
   const handleSubmitComment = useCallback(
     (content, anchorOverride) => {
       if (!content.trim()) return;
+      returnFocusFrom(document.activeElement);
       if (editingComment) {
         updateComment(editingComment.id, content);
         setEditingComment(null);
@@ -262,13 +297,14 @@ export default function PreviewApp({ preview, config }) {
       }
       setActiveForm(null);
     },
-    [activeForm, editingComment, addComment, updateComment],
+    [activeForm, editingComment, addComment, updateComment, returnFocusFrom],
   );
 
   const handleCancelForm = useCallback(() => {
+    returnFocusFrom(document.activeElement);
     setActiveForm(null);
     setEditingComment(null);
-  }, []);
+  }, [returnFocusFrom]);
 
   const handleEditComment = useCallback((comment) => {
     setIsEditingGeneralNote(false);
@@ -282,6 +318,7 @@ export default function PreviewApp({ preview, config }) {
 
   const handleDeleteComment = useCallback(
     (id) => {
+      returnFocusFrom(document.activeElement);
       deleteComment(id);
       // Deleting the comment being edited unmounts its form; clear the
       // pointers too so no invisible form stays "open"
@@ -290,7 +327,7 @@ export default function PreviewApp({ preview, config }) {
         setActiveForm(null);
       }
     },
-    [deleteComment, editingComment],
+    [deleteComment, editingComment, returnFocusFrom],
   );
 
   const handleDismissAllComments = useCallback(() => {
@@ -493,6 +530,7 @@ export default function PreviewApp({ preview, config }) {
             type="button"
             title="Add file comment"
             aria-label="Add file comment"
+            ref={fileCommentButtonRef}
             onClick={handleAddFileComment}
           >
             <MessageSquarePlus size={18} strokeWidth={1.5} />
@@ -609,7 +647,7 @@ export default function PreviewApp({ preview, config }) {
         </div>
       </header>
 
-      <main className="preview-standalone-main">
+      <main className="preview-standalone-main" ref={mainRef}>
         {(fileLevelComments.length > 0 ||
           (activeForm &&
             activeForm.file === filePath &&

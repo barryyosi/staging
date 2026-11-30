@@ -11,6 +11,7 @@ import {
   SYNTAX_FIELDS,
   THEMES,
   auditSeeds,
+  auditSeparation,
   completeSeeds,
   readSchemeTints,
   readThemeSeeds,
@@ -152,6 +153,11 @@ function ThemeEditor({
     [draft.seeds, draft.scheme],
   );
   const failing = checks.filter((c) => !c.pass).length;
+  const apart = useMemo(
+    () => auditSeparation(draft.seeds, readSchemeTints(draft.scheme)),
+    [draft.seeds, draft.scheme],
+  );
+  const tooClose = apart.filter((c) => !c.pass).length;
 
   const setSeed = (key, value) =>
     setDraft((prev) => ({
@@ -316,6 +322,46 @@ function ThemeEditor({
                     size={14}
                     strokeWidth={2}
                     aria-label={`Below ${check.min}:1`}
+                  />
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+
+        <section
+          className="contrast-checks"
+          aria-labelledby={`${nameId}-apart`}
+        >
+          <h4 id={`${nameId}-apart`} className="appearance-label">
+            Tell apart
+            <span className={`contrast-summary${tooClose ? ' is-low' : ''}`}>
+              {tooClose ? `${tooClose} too close` : 'All distinct'}
+            </span>
+          </h4>
+          <ul>
+            {apart.map((check) => (
+              <li
+                key={check.label}
+                className={check.pass ? 'is-pass' : 'is-low'}
+                title={`Difference ${check.distance.toFixed(1)}, at least ${check.min}`}
+              >
+                <span
+                  className="contrast-sample apart-sample"
+                  style={{ '--sample-a': check.a, '--sample-b': check.b }}
+                  aria-hidden="true"
+                />
+                <span className="contrast-name">{check.label}</span>
+                <span className="contrast-ratio">
+                  {check.pass ? 'Distinct' : 'Too close'}
+                </span>
+                {check.pass ? (
+                  <Check size={14} strokeWidth={2.25} aria-label="Distinct" />
+                ) : (
+                  <TriangleAlert
+                    size={14}
+                    strokeWidth={2}
+                    aria-label="Too close to tell apart"
                   />
                 )}
               </li>

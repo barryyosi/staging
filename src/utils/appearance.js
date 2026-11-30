@@ -5,7 +5,9 @@
 
 import { flushSync } from 'react-dom';
 import {
+  accentTint,
   contrastRatio,
+  deltaE,
   ensureContrast,
   isHexColor,
   mixHex,
@@ -362,6 +364,72 @@ export function auditSeeds(seeds, tints) {
     const weakest = measured.reduce((a, b) => (b.ratio < a.ratio ? b : a));
     return { label, fg, min, ...weakest, pass: weakest.ratio >= min };
   });
+}
+
+// Minimum distances (deltaE) between colors that must never be mistaken for
+// each other, held by every built-in theme (tests/theme-contrast-verify.js)
+// and checked for custom ones (auditSeparation). The selected-row fill and a
+// diff row tint are both faint washes, so 5 already reads as a different
+// color there; the accent and syntax colors are full-strength text and
+// fills, which need more room. Palettes where selection read as "removed"
+// sat at 1-2 (fill) and 7-10 (accent), and syntax that looked added or
+// removed at 0-5; the built-ins now clear 5.3, 16.2 and 10.5. The accent
+// (Send button, selected row, focus ring) and the modified color (Modified
+// chip, file dots) are both full-strength too: Ember and Void had them at
+// 8.6 and 9.4, where the two read as one amber, so they get the accent's
+// room; the built-ins now clear 15.4. A sidebar file's status dot is small
+// and only its color tells modified from removed: Classic Light had the two
+// at 6.7, where its brown and red dots looked alike, so they get the syntax
+// colors' room; the built-ins now clear 11.5.
+export const SEPARATION = {
+  selectedFill: 5,
+  accent: 15,
+  modified: 15,
+  modifiedRemoved: 10,
+  syntax: 10,
+};
+
+// The selected row is an accent-tinted fill, so it has to carry the accent
+// visibly: at least this much of its color along the accent's hue (about 2
+// is the smallest difference people notice). Tidepool's coral over a teal
+// surface cancelled out to 1.3 and then 2.1, a gray taupe that did not read
+// as coral; the built-ins now reach 2.3.
+export const SELECTED_ACCENT_TINT = 2.2;
+
+// The colors that carry meaning, checked for staying apart the way the
+// built-ins are (SEPARATION), for a custom palette: each entry is the two
+// colors, how far apart they are and the minimum
+export function auditSeparation(seeds, tints) {
+  const selectedRow = mixHex(
+    seeds.accent,
+    tints.selected,
+    mixHex(seeds.text, 4, seeds.surface),
+  );
+  const delRow = mixHex(seeds.del, tints.row, seeds.surface);
+  const pairs = [
+    ['Accent and removed', seeds.accent, seeds.del, SEPARATION.accent],
+    ['Accent and added', seeds.accent, seeds.add, SEPARATION.accent],
+    ['Accent and modified', seeds.accent, seeds.warn, SEPARATION.modified],
+    ['Modified and removed', seeds.warn, seeds.del, SEPARATION.modifiedRemoved],
+    ['Selected and removed rows', selectedRow, delRow, SEPARATION.selectedFill],
+  ];
+  const checks = pairs.map(([label, a, b, min]) => {
+    const distance = deltaE(a, b);
+    return { label, a, b, distance, min, pass: distance >= min };
+  });
+  // A gray accent has no hue for the selected row to carry
+  const tint = accentTint(selectedRow, seeds.accent);
+  if (tint !== null) {
+    checks.push({
+      label: 'Selected row shows the accent',
+      a: selectedRow,
+      b: seeds.accent,
+      distance: tint,
+      min: SELECTED_ACCENT_TINT,
+      pass: tint >= SELECTED_ACCENT_TINT,
+    });
+  }
+  return checks;
 }
 
 export function newCustomId() {

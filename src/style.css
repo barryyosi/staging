@@ -1550,14 +1550,21 @@ body {
 }
 
 /* Above the diff on a narrow window: a short list of its own that the page
-   scrolls past, nothing hidden behind a control. It keeps the active file in
-   view by scrolling itself, never the page (FileSidebar). */
+   scrolls past, nothing hidden behind a control. Only the rows scroll, so
+   the title, search and filters stay in view above them. It keeps the
+   active file in view by scrolling itself, never the page (FileSidebar). */
 @media (max-width: 720px) {
   #file-list {
     position: static;
-    max-height: min(320px, 40vh);
+    max-height: none;
+    overflow: visible;
     padding-bottom: 12px;
     border-bottom: 1px solid var(--border-2);
+  }
+
+  #file-list-items {
+    max-height: min(224px, 30vh);
+    overflow-y: auto;
   }
 
   .sidebar-resizer {
@@ -2877,11 +2884,6 @@ button.file-action-btn.has-file-comments {
     var(--comment-border) 22%,
     transparent
   );
-  --diff-range-edge: color-mix(
-    in oklab,
-    var(--comment-border),
-    var(--text-1) 25%
-  );
   min-width: 100%;
   border-collapse: collapse;
   font-family: var(--font-code);
@@ -3070,9 +3072,9 @@ button.file-action-btn.has-file-comments {
 
 /* Lines in a multi-line comment range: a light wash of the comment color
    over each cell's own tint, like the hover wash, so added and removed lines
-   keep their colors (gutter and numbers included) inside the range, and an
-   edge down the gutter, where the range is dragged, marking where it starts
-   and ends. Per cell so a split row can mark one side only. */
+   keep their colors (gutter and numbers included) inside the range. No
+   stripe down the side (DESIGN.md): the wash alone marks the block. Per
+   cell so a split row can mark one side only. */
 .diff-table .diff-line td.range-selected {
   background-image: linear-gradient(
     var(--diff-range-wash),
@@ -3084,10 +3086,6 @@ button.file-action-btn.has-file-comments {
   background-image:
     linear-gradient(var(--diff-row-hover), var(--diff-row-hover)),
     linear-gradient(var(--diff-range-wash), var(--diff-range-wash));
-}
-
-.diff-table .diff-line td.line-action.range-selected {
-  box-shadow: inset 3px 0 0 var(--diff-range-edge);
 }
 
 /* Line types */
@@ -3192,6 +3190,23 @@ button.file-action-btn.has-file-comments {
   overflow-wrap: anywhere;
 }
 
+/* Every visual line of a wrapped line starts at its indent (--indent, set
+   per line by LineCode), not at the half's edge. The indentation itself is
+   taken out of the flow and kept invisible, so it is still copied. */
+.diff-table-split .line-code {
+  position: relative;
+  display: block;
+  padding-left: var(--indent, 0ch);
+}
+
+.diff-table-split .line-indent {
+  position: absolute;
+  top: 0;
+  left: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
 /* No sticky line gutters in split — two gutters mid-table would overlap. */
 .diff-table-split .line-action,
 .diff-table-split .line-num {
@@ -3199,16 +3214,9 @@ button.file-action-btn.has-file-comments {
 }
 
 /* Center divider before the right (new) side's gutter, drawn inside the
-   cell so it takes no width from either half; a range's edge on that side
-   sits just inside it */
+   cell so it takes no width from either half */
 .diff-table-split tr > td:nth-child(4) {
   box-shadow: inset 1px 0 0 var(--border-2);
-}
-
-.diff-table-split .diff-line > td.line-action.range-selected:nth-child(4) {
-  box-shadow:
-    inset 1px 0 0 var(--border-2),
-    inset 4px 0 0 var(--diff-range-edge);
 }
 
 /* Left side: deletions */
@@ -3343,7 +3351,7 @@ button.file-action-btn.has-file-comments {
 .diff-table > tbody:last-child > tr:last-child .hunk-action-pill {
   --pill-shift-y: 0px;
   top: auto;
-  bottom: max(0px, calc(50% - 18px));
+  bottom: max(3px, calc(50% - 18px));
 }
 
 .hunk-tbody:hover .hunk-action-pill,
@@ -3931,14 +3939,6 @@ button.file-action-btn.has-file-comments {
 
   .comment-bubble-head {
     flex-wrap: wrap;
-  }
-}
-
-@media (max-width: 720px) {
-  .nav-dropdown,
-  .send-medium-picker,
-  .comments-dropdown {
-    max-width: calc(100vw - 12px);
   }
 }
 
@@ -5394,7 +5394,7 @@ body.is-resizing-sidebar * {
 }
 
 .preview-block:hover > .preview-block-add,
-.preview-block:focus-within > .preview-block-add,
+.preview-block:has(:focus-visible) > .preview-block-add,
 .preview-block-add:focus-visible {
   opacity: 1;
   transform: scale(1);
@@ -5445,7 +5445,7 @@ body.is-resizing-sidebar * {
   }
 
   .preview-block:hover > .preview-block-add,
-  .preview-block:focus-within > .preview-block-add,
+  .preview-block:has(:focus-visible) > .preview-block-add,
   .preview-block-add:focus-visible {
     transform: none;
   }
@@ -7319,6 +7319,11 @@ body.is-resizing-sidebar * {
   font-size: 12px;
   font-weight: 600;
   box-shadow: inset 0 0 0 1px var(--surface-outline-subtle);
+}
+
+/* Two colors that must stay apart, side by side (the draft's own colors) */
+.apart-sample {
+  background: linear-gradient(90deg, var(--sample-a) 50%, var(--sample-b) 50%);
 }
 
 .contrast-name {

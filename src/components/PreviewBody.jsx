@@ -8,6 +8,7 @@ import {
 } from 'react';
 import { Quote, MessageSquarePlus, Plus } from 'lucide-react';
 import KeyCombo from './KeyCombo';
+import { holdSubmitChord, isSubmitChord } from '../utils/submitChord';
 import SentBadge from './SentBadge';
 import {
   anchorComments,
@@ -38,11 +39,14 @@ function PreviewCommentForm({
   }, []);
 
   function handleKeyDown(e) {
-    if (canSubmit && e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+    if (canSubmit && isSubmitChord(e)) {
       e.preventDefault();
+      holdSubmitChord();
       onSubmit(value);
     }
+    // This form is the topmost layer for its Escape (see DiffViewer's fold-all)
     if (e.key === 'Escape') {
+      e.preventDefault();
       onCancel();
     }
   }

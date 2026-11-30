@@ -62,9 +62,14 @@ function useJustReviewed(reviewedFiles, files) {
 
 // The list keeps the active file in view by scrolling itself only, never
 // the page (where the list sits above the diff, the page would jump up to
-// it as the reader scrolls on)
+// it as the reader scrolls on). The whole sidebar scrolls beside the diff;
+// above it, on a narrow window, only its rows do.
 function followActiveFile(item) {
-  const list = item?.closest('#file-list');
+  const rows = item?.closest('#file-list-items');
+  const list =
+    rows && rows.scrollHeight > rows.clientHeight
+      ? rows
+      : item?.closest('#file-list');
   if (list) scrollIntoViewWithin(list, item);
 }
 

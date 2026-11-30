@@ -30,8 +30,9 @@ function slideIntoWindow(popup) {
 // both inside `wrapRef`. Deliberately not useModalAccessibility: that
 // focus-traps, which fights the text fields inside these popovers.
 // - The trigger toggles it; a pointerdown outside the wrap closes it and
-//   leaves focus where the pointer put it, and so does focus moving on to
-//   something outside (Tab, Shift+Tab).
+//   leaves focus where the pointer put it, and so does focus landing on
+//   anything outside (Tab, Shift+Tab, a dialog opening), even when it comes
+//   from the page rather than from inside the popover.
 // - Escape closes it and puts focus back on the trigger. Spread the returned
 //   `onKeyDown` on the wrap: an Escape from inside goes first to whatever
 //   inside handles it (a note editor), then to the popover. One from
@@ -91,20 +92,19 @@ export function useDismissablePopover({
       close(true);
     }
 
-    // A blur to nowhere (a click on the popup's text, the window losing
-    // focus) keeps it open
-    function handleFocusOut(event) {
-      const next = event.relatedTarget;
-      if (next instanceof Node && !wrap.contains(next)) close(false);
+    // Only focus landing somewhere counts: a blur to nowhere (a click on the
+    // popup's text, the window losing focus) keeps it open
+    function handleFocusIn(event) {
+      if (!wrap.contains(event.target)) close(false);
     }
 
     document.addEventListener('pointerdown', handlePointerDown);
     document.addEventListener('keydown', handleKeyDown, true);
-    wrap.addEventListener('focusout', handleFocusOut);
+    document.addEventListener('focusin', handleFocusIn);
     return () => {
       document.removeEventListener('pointerdown', handlePointerDown);
       document.removeEventListener('keydown', handleKeyDown, true);
-      wrap.removeEventListener('focusout', handleFocusOut);
+      document.removeEventListener('focusin', handleFocusIn);
     };
   }, [close, isOpen, wrapRef]);
 

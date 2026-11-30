@@ -12,13 +12,21 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
-import { contrastRatio, mixHex, parseHex } from '../src/utils/color.js';
+import {
+  accentTint,
+  contrastRatio,
+  deltaE,
+  mixHex,
+  parseHex,
+} from '../src/utils/color.js';
 import {
   THEMES,
   UI_FONTS,
   CODE_FONTS,
   SEED_FIELDS,
   SYNTAX_FIELDS,
+  SEPARATION,
+  SELECTED_ACCENT_TINT,
   normalizeAppearance,
 } from '../src/utils/appearance.js';
 import { injectAppearance } from '../lib/server.js';
@@ -108,65 +116,6 @@ function tokensFor(seeds, scheme) {
   };
   return (name) => evaluate(`var(--${name})`);
 }
-
-// OKLab distance × 100 (the space themes.css mixes in); about 2 is the
-// smallest difference people notice side by side
-const toLinear = (c) =>
-  c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-function oklab(hex) {
-  const [r, g, b] = parseHex(hex).map(toLinear);
-  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
-  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
-  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
-  return [
-    0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s,
-    1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s,
-    0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s,
-  ];
-}
-function deltaE(a, b) {
-  const [x, y] = [oklab(a), oklab(b)];
-  return 100 * Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]);
-}
-
-// How much of a fill's color runs along the accent's hue (× 100, the units
-// of deltaE); null for an accent without a hue (a gray or near-black one)
-function accentTint(fill, accent) {
-  const [, a, b] = oklab(accent);
-  const chroma = Math.hypot(a, b);
-  if (chroma < 0.05) return null;
-  const [, x, y] = oklab(fill);
-  return (100 * (x * a + y * b)) / chroma;
-}
-
-// The selected row is an accent-tinted fill, so it has to carry the accent
-// visibly: at least this much of its color along the accent's hue (about 2
-// is the smallest difference people notice). Tidepool's coral over a teal
-// surface cancelled out to 1.3 and then 2.1, a gray taupe that did not read
-// as coral; the built-ins now reach 2.3.
-const SELECTED_ACCENT_TINT = 2.2;
-
-// Minimum distances between colors that must never be mistaken for each
-// other. The selected-row fill and a diff row tint are both faint washes, so
-// 5 already reads as a different color there; the accent and syntax colors
-// are full-strength text and fills, which need more room. Palettes where
-// selection read as "removed" sat at 1-2 (fill) and 7-10 (accent), and
-// syntax that looked added or removed at 0-5; the built-ins now clear
-// 5.3, 16.2 and 10.5. The accent (Send button, selected row, focus ring)
-// and the modified color (Modified chip, file dots) are both full-strength
-// too: Ember and Void had them at 8.6 and 9.4, where the two read as one
-// amber, so they get the accent's room; the built-ins now clear 15.4.
-// A sidebar file's status dot is small and only its color tells modified
-// from removed: Classic Light had the two at 6.7, where its brown and red
-// dots looked alike, so they get the syntax colors' room; the built-ins now
-// clear 11.5.
-const SEPARATION = {
-  selectedFill: 5,
-  accent: 15,
-  modified: 15,
-  modifiedRemoved: 10,
-  syntax: 10,
-};
 
 const SYNTAX = [
   'keyword',
