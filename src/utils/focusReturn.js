@@ -149,11 +149,19 @@ function bringToPlace(card, savedTop) {
 
 export function restoreFocusPlace(place) {
   if (!place) return;
-  // After the update has rendered
-  requestAnimationFrame(() => {
+  // Once the update has rendered: until the pressed control is gone (or
+  // the update kept it), checked each frame for up to half a second
+  let frames = 0;
+  const attempt = () => {
     const active = document.activeElement;
-    if (place.active.isConnected || (active && active !== document.body))
+    if (place.active.isConnected) {
+      if (active === place.active && frames < 30) {
+        frames += 1;
+        requestAnimationFrame(attempt);
+      }
       return;
+    }
+    if (active && active !== document.body) return;
     if (place.row != null) {
       const rows = [...document.querySelectorAll(FILE_ROW)];
       (rows[place.row] ?? rows[place.row - 1])?.focus({ preventScroll: true });
@@ -166,9 +174,13 @@ export function restoreFocusPlace(place) {
       });
       return;
     }
-    const neighbour = cardFor(place.nextPath) ?? cardFor(place.previousPath);
-    if (!neighbour) return;
-    if (place.cardTop != null) bringToPlace(neighbour, place.cardTop);
-    headerControl(neighbour)?.focus({ preventScroll: true });
-  });
+    // The next card takes the removed one's place; with none after it (the
+    // last card), the page already ends at the previous one
+    const next = cardFor(place.nextPath);
+    if (next && place.cardTop != null) bringToPlace(next, place.cardTop);
+    headerControl(next ?? cardFor(place.previousPath))?.focus({
+      preventScroll: !!next,
+    });
+  };
+  requestAnimationFrame(attempt);
 }

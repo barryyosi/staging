@@ -131,6 +131,20 @@ function keepFileInPlace(file, change) {
   });
 }
 
+// Unified <-> side-by-side without losing the reader's place: a smooth jump
+// still travelling carries on to its file's new position; otherwise the
+// file at the landing line stays where it is
+function switchLayoutKeepingPlace(jump, toggleDiffLayout) {
+  const target = jump.target;
+  if (target) {
+    toggleDiffLayout();
+    requestAnimationFrame(() => startJump(jump, target));
+    return;
+  }
+  const files = Array.from(document.querySelectorAll('.diff-file'));
+  keepFileInPlace(files[fileIndexAtLanding(files)], toggleDiffLayout);
+}
+
 function clampWidth(width, min, max) {
   return Math.min(max, Math.max(min, width));
 }
@@ -874,10 +888,7 @@ export default function App() {
       // narrow), keeping the file being read where it is
       if (e.key === 's' && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault();
-        const files = Array.from(document.querySelectorAll('.diff-file'));
-        const current = files[currentFileIndex(files)];
-        clearJump(jump);
-        keepFileInPlace(current, toggleDiffLayout);
+        switchLayoutKeepingPlace(jump, toggleDiffLayout);
         return;
       }
 
@@ -1389,11 +1400,10 @@ export default function App() {
   ]);
 
   // The header's layout button, like s: the file being read stays put
-  const handleToggleDiffLayout = useCallback(() => {
-    const files = Array.from(document.querySelectorAll('.diff-file'));
-    clearJump(jumpRef.current);
-    keepFileInPlace(files[fileIndexAtLanding(files)], toggleDiffLayout);
-  }, [toggleDiffLayout]);
+  const handleToggleDiffLayout = useCallback(
+    () => switchLayoutKeepingPlace(jumpRef.current, toggleDiffLayout),
+    [toggleDiffLayout],
+  );
 
   const handleGitActionRef = useRef(null);
   const handleGitAction = useCallback(
