@@ -1578,6 +1578,8 @@ body {
   #file-list-items {
     max-height: min(248px, 34vh);
     overflow-y: auto;
+    /* The active or focused row stops above the fade */
+    scroll-padding-bottom: 28px;
   }
 
   /* A mask reads only alpha: any opaque token does */

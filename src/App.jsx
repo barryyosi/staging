@@ -516,74 +516,102 @@ export default function App() {
 
   // Summary and first page for the current compare base. Only the newest
   // call may touch state: a base switched twice in a row, or React re-running
-  // the mount effect, must not let a stale response win
-  const reloadDiffs = useCallback(async () => {
-    const loadId = ++diffLoadIdRef.current;
-    const isCurrent = () => diffLoadIdRef.current === loadId;
+  // the mount effect, must not let a stale response win.
+  // `inPlace` is for an action's reload (a line edit, a stage, unstage or
+  // revert): what is on screen stays until the new data replaces it in one
+  // go, as many files as were loaded, so the cards and the sidebar stay
+  // mounted and the reader keeps their place, focus and search.
+  const reloadDiffs = useCallback(
+    async ({ inPlace = false } = {}) => {
+      const loadId = ++diffLoadIdRef.current;
+      const isCurrent = () => diffLoadIdRef.current === loadId;
+      const pageSize = inPlace
+        ? Math.max(nextOffsetRef.current, DIFF_PAGE_SIZE)
+        : DIFF_PAGE_SIZE;
 
-    // The newest load owns every flag: a superseded load skips its own
-    // cleanup below, so reset here rather than trusting the previous one
-    setError(null);
-    setFileSummaries(null);
-    setFileDetailsByPath({});
-    setUnstagedChunksByPath({});
-    setNextOffset(0);
-    setHasMoreFiles(false);
-    setCommitted(false);
-    setIsLoadingPage(false);
-    nextOffsetRef.current = 0;
-    hasMoreFilesRef.current = false;
-    isLoadingPageRef.current = false;
+      // The newest load owns every flag: a superseded load skips its own
+      // cleanup below, so reset here rather than trusting the previous one
+      setError(null);
+      if (!inPlace) {
+        setFileSummaries(null);
+        setFileDetailsByPath({});
+        setUnstagedChunksByPath({});
+        setNextOffset(0);
+        setHasMoreFiles(false);
+        nextOffsetRef.current = 0;
+        hasMoreFilesRef.current = false;
+      }
+      setCommitted(false);
+      setIsLoadingPage(false);
+      isLoadingPageRef.current = false;
 
-    try {
-      const [summaryData, unstaged] = await Promise.all([
-        requestDiffSummaryWithFallback(),
-        requestUnstagedFiles(),
-      ]);
-      if (!isCurrent()) return;
-
-      const summaries = summaryData.files || [];
-      const stagedPaths = summaries.map((f) => getFilePath(f)).filter(Boolean);
-      setGitRoot(summaryData.gitRoot || '');
-      setSummaryBase(summaryData.base || null);
-      setFileSummaries(summaries);
-      setUnstagedFiles(unstaged);
-
-      if (summaries.length === 0) return;
-
-      isLoadingPageRef.current = true;
-      setIsLoadingPage(true);
       try {
-        const [firstPage, hunksMap] = await Promise.all([
-          requestDiffPage(0, DIFF_PAGE_SIZE),
-          requestUnstagedHunksForStagedFiles(stagedPaths),
+        const [summaryData, unstaged] = await Promise.all([
+          requestDiffSummaryWithFallback(),
+          requestUnstagedFiles(),
         ]);
         if (!isCurrent()) return;
-        setFileDetailsByPath(mergeFileDetails({}, firstPage.files || []));
-        setUnstagedChunksByPath(hunksMap);
-        const initialNext = Number.isFinite(firstPage.nextOffset)
-          ? firstPage.nextOffset
-          : (firstPage.files || []).length;
-        const initialMore = Boolean(firstPage.hasMore);
-        setNextOffset(initialNext);
-        setHasMoreFiles(initialMore);
-        nextOffsetRef.current = initialNext;
-        hasMoreFilesRef.current = initialMore;
-      } finally {
-        if (isCurrent()) {
-          isLoadingPageRef.current = false;
-          setIsLoadingPage(false);
+
+        const summaries = summaryData.files || [];
+        const stagedPaths = summaries
+          .map((f) => getFilePath(f))
+          .filter(Boolean);
+        const showSummary = () => {
+          setGitRoot(summaryData.gitRoot || '');
+          setSummaryBase(summaryData.base || null);
+          setFileSummaries(summaries);
+          setUnstagedFiles(unstaged);
+        };
+
+        if (summaries.length === 0) {
+          showSummary();
+          setFileDetailsByPath({});
+          setUnstagedChunksByPath({});
+          setNextOffset(0);
+          setHasMoreFiles(false);
+          nextOffsetRef.current = 0;
+          hasMoreFilesRef.current = false;
+          return;
         }
+        // In place, the summary waits for its files, so the two never disagree
+        if (!inPlace) showSummary();
+
+        isLoadingPageRef.current = true;
+        setIsLoadingPage(true);
+        try {
+          const [firstPage, hunksMap] = await Promise.all([
+            requestDiffPage(0, pageSize),
+            requestUnstagedHunksForStagedFiles(stagedPaths),
+          ]);
+          if (!isCurrent()) return;
+          if (inPlace) showSummary();
+          setFileDetailsByPath(mergeFileDetails({}, firstPage.files || []));
+          setUnstagedChunksByPath(hunksMap);
+          const initialNext = Number.isFinite(firstPage.nextOffset)
+            ? firstPage.nextOffset
+            : (firstPage.files || []).length;
+          const initialMore = Boolean(firstPage.hasMore);
+          setNextOffset(initialNext);
+          setHasMoreFiles(initialMore);
+          nextOffsetRef.current = initialNext;
+          hasMoreFilesRef.current = initialMore;
+        } finally {
+          if (isCurrent()) {
+            isLoadingPageRef.current = false;
+            setIsLoadingPage(false);
+          }
+        }
+      } catch (err) {
+        if (isCurrent()) setError(err.message);
       }
-    } catch (err) {
-      if (isCurrent()) setError(err.message);
-    }
-  }, [
-    requestDiffPage,
-    requestDiffSummaryWithFallback,
-    requestUnstagedFiles,
-    requestUnstagedHunksForStagedFiles,
-  ]);
+    },
+    [
+      requestDiffPage,
+      requestDiffSummaryWithFallback,
+      requestUnstagedFiles,
+      requestUnstagedHunksForStagedFiles,
+    ],
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -1463,7 +1491,7 @@ export default function App() {
         const data = await res.json();
         if (data.success) {
           showToast('File unstaged', 'success');
-          await reloadDiffs();
+          await reloadDiffs({ inPlace: true });
         } else {
           showToast(`Failed to unstage file: ${data.error}`, 'error');
         }
@@ -1627,7 +1655,7 @@ export default function App() {
         const data = await res.json();
         if (data.success) {
           showToast('File reverted', 'success');
-          await reloadDiffs();
+          await reloadDiffs({ inPlace: true });
         } else {
           showToast(`Failed to revert file: ${data.error}`, 'error');
         }
@@ -1649,7 +1677,7 @@ export default function App() {
         const data = await res.json();
         if (data.success) {
           showToast('Hunk unstaged', 'success');
-          await reloadDiffs();
+          await reloadDiffs({ inPlace: true });
         } else {
           showToast(`Failed to unstage hunk: ${data.error}`, 'error');
         }
@@ -1671,7 +1699,7 @@ export default function App() {
         const data = await res.json();
         if (data.success) {
           showToast('Hunk discarded', 'success');
-          await reloadDiffs();
+          await reloadDiffs({ inPlace: true });
         } else {
           showToast(`Failed to discard hunk: ${data.error}`, 'error');
         }
@@ -1699,7 +1727,7 @@ export default function App() {
         return;
       }
       showToast('Line updated and staged', 'success');
-      await reloadDiffs();
+      await reloadDiffs({ inPlace: true });
     },
     [reloadDiffs, showToast],
   );
@@ -1715,7 +1743,7 @@ export default function App() {
         const data = await res.json();
         if (data.success) {
           showToast('Hunk staged', 'success');
-          await reloadDiffs();
+          await reloadDiffs({ inPlace: true });
         } else {
           showToast(`Failed to stage hunk: ${data.error}`, 'error');
         }

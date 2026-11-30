@@ -24,11 +24,16 @@ export function appHeaderHeight() {
 export function scrollIntoViewWithin(container, el) {
   const box = container.getBoundingClientRect();
   const rect = el.getBoundingClientRect();
+  // The container's scroll padding is room kept clear, as native focus
+  // scrolling keeps it (the narrow file list's fade)
+  const style = getComputedStyle(container);
+  const top = box.top + (parseFloat(style.scrollPaddingTop) || 0);
+  const bottom = box.bottom - (parseFloat(style.scrollPaddingBottom) || 0);
   const delta =
-    rect.top < box.top
-      ? rect.top - box.top
-      : rect.bottom > box.bottom
-        ? rect.bottom - box.bottom
+    rect.top < top
+      ? rect.top - top
+      : rect.bottom > bottom
+        ? rect.bottom - bottom
         : 0;
   if (delta !== 0) {
     container.scrollBy({ top: delta, behavior: scrollBehavior() });

@@ -88,9 +88,14 @@ function useMoreBelow(navRef, contentKey) {
     rows.addEventListener('scroll', update, { passive: true });
     const observer = new ResizeObserver(update);
     observer.observe(rows);
+    // Rows added inside a box that keeps its size (a folder expanded, the
+    // tracked files arriving)
+    const mutations = new MutationObserver(update);
+    mutations.observe(rows, { childList: true, subtree: true });
     return () => {
       rows.removeEventListener('scroll', update);
       observer.disconnect();
+      mutations.disconnect();
     };
   }, [navRef, contentKey]);
 }

@@ -249,7 +249,9 @@ function CompareDropdown({
                     tabIndex={-1}
                     onClick={() => select(entry.name)}
                     type="button"
-                    title={entry.title || entry.name}
+                    title={
+                      entry.title ? `${entry.name}\n${entry.title}` : entry.name
+                    }
                   >
                     <MenuCheck checked={active} />
                     <span className="nav-dropdown-item-name nav-ref">

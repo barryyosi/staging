@@ -34,6 +34,7 @@
 - Pressing Ctrl/Cmd+Enter twice when posting a comment no longer opens the commit dialog.
 - Pressing `j` or `k` several times quickly moves that many files.
 - Files that end in a change no longer scroll a few pixels inside their card.
+- Staging, unstaging or reverting a hunk or file, or editing a line, updates the diff in place: the page no longer jumps to the top, and focus and the file search survive.
 - In unified view, editing a line no longer also opens an editor on the removed line with the same number, where Enter rewrote the staged line to its old text.
 - Enter on the general note's or a comment's dismiss button in the comments panel dismisses it instead of opening or jumping to it.
 

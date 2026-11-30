@@ -51,6 +51,7 @@ const ALL_MEDIUMS = ['clipboard', 'file', 'cli'];
 const SEND_MEDIUM_PICKER_ID = 'send-medium-picker';
 const GIT_ACTION_PICKER_ID = 'git-action-picker';
 const COMMENTS_PANEL_ID = 'comments-dropdown-panel';
+const NO_COMMENTS_DIALOG_ID = 'no-comments-dialog';
 
 // What the header gives up as it runs out of room, least needed first; each
 // step hides one more thing (style.css keys off #header[data-shed~=step]).
@@ -153,7 +154,7 @@ function useHeaderFit(headerRef) {
   }, [headerRef]);
 }
 
-function NoCommentsDialog({ triggerRef, onSend, onClose }) {
+function NoCommentsDialog({ id, triggerRef, onSend, onClose }) {
   const [mode, setMode] = useState(null); // null = choosing, 'custom' = typing
   const [customMsg, setCustomMsg] = useState('');
   const ref = useRef(null);
@@ -195,6 +196,7 @@ function NoCommentsDialog({ triggerRef, onSend, onClose }) {
 
   return (
     <div
+      id={id}
       className="no-comments-dialog"
       ref={ref}
       role="dialog"
@@ -642,6 +644,11 @@ function Header({
               onClick={handleMainClick}
               aria-haspopup={hasReviewItems ? undefined : 'dialog'}
               aria-expanded={hasReviewItems ? undefined : noCommentsDialogOpen}
+              aria-controls={
+                !hasReviewItems && noCommentsDialogOpen
+                  ? NO_COMMENTS_DIALOG_ID
+                  : undefined
+              }
               type="button"
             >
               <span className="header-action-label">
@@ -687,6 +694,7 @@ function Header({
             )}
             {noCommentsDialogOpen && (
               <NoCommentsDialog
+                id={NO_COMMENTS_DIALOG_ID}
                 triggerRef={sendButtonRef}
                 onSend={handleSendWithoutComments}
                 onClose={closeNoCommentsDialog}
